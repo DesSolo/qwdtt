@@ -111,11 +111,24 @@ func WorkerGroup(
 	waitReady <-chan struct{},
 	signalReady chan<- struct{},
 ) {
-	// Каскадный запуск: ждем свою очередь
+	// Отправка разрешает запуск следующей группы. Закрытие без отправки
+	// прерывает каскад, если предыдущая группа не смогла стартовать.
+	if signalReady != nil {
+		defer close(signalReady)
+	}
 	if waitReady != nil {
 		log.Printf("[ГРУППА #%d] Жду запуска предыдущей группы", groupID)
 		select {
-		case <-waitReady:
+		case _, ok := <-waitReady:
+			if !ok {
+				return
+			}
+		case <-ctx.Done():
+			return
+		}
+		// Даём предыдущей группе фору перед запросом следующих кредов.
+		select {
+		case <-time.After(time.Duration(500+rand.Intn(250)) * time.Millisecond):
 		case <-ctx.Done():
 			return
 		}
@@ -132,6 +145,10 @@ func WorkerGroup(
 			return
 		}
 		time.Sleep(1 * time.Second)
+	}
+
+	if ctx.Err() != nil {
+		return
 	}
 
 	hash := tp.Hashes[hashIndex%len(tp.Hashes)]
@@ -190,14 +207,12 @@ func WorkerGroup(
 		return true
 	}
 
-	// Сигнализируем следующей группе, что мы успешно запустились (креды получены + фора)
 	if signalReady != nil {
-		go func() {
-			delayMs := 500 + rand.Intn(250)
-			time.Sleep(time.Duration(delayMs) * time.Millisecond)
-			close(signalReady)
-			log.Printf("[ГРУППА #%d] Запущена, стартует следующая", groupID)
-		}()
+		select {
+		case signalReady <- struct{}{}:
+		case <-ctx.Done():
+			return
+		}
 	}
 
 	// Общий rate-limit на TURN Allocate по всей группе: не более одной новой

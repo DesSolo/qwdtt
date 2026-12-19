@@ -472,7 +472,7 @@ func main() {
 				attempt := 0
 				for {
 					attempt++
-					tunFile, fdErr = recvTunFD(*tunFdSock)
+					tunFile, fdErr = recvTunFD(ctx, *tunFdSock)
 					if fdErr == nil {
 						break
 					}
@@ -583,8 +583,14 @@ func main() {
 		}(gID, isFirst, cc, ids, g, myWaitReady, mySignalReady)
 	}
 
+	waitForWorkers(&wg, cancel, configCh, configDone)
+	log.Println("[КЛИЕНТ] Все воркеры завершены")
+}
+
+func waitForWorkers(wg *sync.WaitGroup, cancel context.CancelFunc, configCh chan string, configDone <-chan struct{}) {
 	wg.Wait()
+	// SOCKS5 and backup listeners need cancellation to release configDone.
+	cancel()
 	close(configCh)
 	<-configDone
-	log.Println("[КЛИЕНТ] Все воркеры завершены")
 }
