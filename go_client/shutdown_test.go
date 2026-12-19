@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"wg-turn-client/internal/clientrun"
 )
 
 func TestShutdownWithActiveListener(t *testing.T) {
@@ -31,13 +33,8 @@ func TestShutdownWithActiveListener(t *testing.T) {
 			defer ln.Close()
 
 			// Like serveBackup, the config handler stays in Accept until cancellation.
-			configCh := make(chan string, 1)
-			configCh <- "test"
-			configDone := make(chan struct{})
 			ready := make(chan struct{})
-			go func() {
-				defer close(configDone)
-				<-configCh
+			session := clientrun.Start(ctx, cancel, func(ctx context.Context, _ string) error {
 				context.AfterFunc(ctx, func() { ln.Close() })
 				close(ready)
 				conn, err := ln.Accept()
@@ -47,14 +44,18 @@ func TestShutdownWithActiveListener(t *testing.T) {
 				if !errors.Is(err, net.ErrClosed) {
 					t.Errorf("Accept: %v", err)
 				}
-			}()
+				return nil
+			})
+			session.Config() <- "test"
 			<-ready
 
 			var workers sync.WaitGroup
 			workers.Add(1)
 			done := make(chan struct{})
 			go func() {
-				waitForWorkers(&workers, cancel, configCh, configDone)
+				if err := session.Wait(&workers); err != nil {
+					t.Error(err)
+				}
 				close(done)
 			}()
 			if manual {
@@ -83,7 +84,7 @@ func TestClientStartupShutdown(t *testing.T) {
 			"-vk-auth", "account", "-vk", "first,second,third",
 			"-n", "3", "-account-per-hash", "1", "-diag-auto=false",
 		}
-		main()
+		runClient(nil)
 		return
 	}
 	for _, command := range []string{"STOP", "TURN_CREDS|error:test"} {

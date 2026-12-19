@@ -55,3 +55,8 @@ wg-turn-client
 .kotlin/
 .keys/
 .gradle-home/
+
+# Local Linux release and private client files
+/dist/
+*.qwdtt
+wg-turn.conf

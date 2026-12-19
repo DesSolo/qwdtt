@@ -9,11 +9,14 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"wg-turn-client/internal/clientrun"
 )
 
 // CaptchaResultChan — канал для получения токена капчи из внешнего решателя (WebView)
@@ -108,7 +111,7 @@ func sanitizeHashCheckMessage(message string) string {
 	return message
 }
 
-func main() {
+func runClient(service clientrun.Handler) {
 	log.SetFlags(log.Ldate | log.Ltime | log.Lmicroseconds)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -140,7 +143,7 @@ func main() {
 		scanner := bufio.NewScanner(os.Stdin)
 		for scanner.Scan() {
 			line := strings.TrimSpace(scanner.Text())
-			if !strings.Contains(line, "error:tunnel stopped") {
+			if line == "STOP" || line == "PAUSE" || line == "RESUME" {
 				log.Printf("[STDIN] %s", line)
 			}
 			switch {
@@ -187,7 +190,13 @@ func main() {
 	obfsMode := flag.String("obfs", "audio", "режим обфускации (audio/video/unified)")
 	teamsCache := flag.String("teams-cache", "", "файл кэша кредов VK Teams (только -vk-auth teams)")
 	checkHashes := flag.Bool("check-hashes", false, "проверить VK-хеши и выйти")
-	connMode := flag.String("mode", "vpn", "режим клиента (vpn|socks|rawtun)")
+	profilePath := flag.String("profile", "", "файл со ссылкой qwdtt://config или wdtt://")
+	exportPath := flag.String("export-wg", "", "записать WireGuard-конфигурацию в новый файл (0600)")
+	defaultMode := "vpn"
+	if runtime.GOOS == "linux" && service == nil {
+		defaultMode = "socks"
+	}
+	connMode := flag.String("mode", defaultMode, "режим клиента (vpn|socks|rawtun)")
 	socksAddr := flag.String("socks", "127.0.0.1:1080", "локальный SOCKS5 (только -mode socks)")
 	socksAuth := flag.Bool("socks-auth", false, "требовать логин и пароль SOCKS5")
 	socksUser := flag.String("socks-user", "", "логин SOCKS5")
@@ -203,9 +212,17 @@ func main() {
 	diagTrigger := flag.String("diag-trigger", "", "файл-триггер: появился — запустить проверку (для приложения)")
 
 	flag.Parse()
+	if *profilePath != "" {
+		if err := loadConnectionProfile(flag.CommandLine, *profilePath); err != nil {
+			log.Fatalf("[ПРОФИЛЬ] %v", err)
+		}
+	}
 	activeConnMode := strings.ToLower(strings.TrimSpace(*connMode))
-	if activeConnMode != "socks" && activeConnMode != "rawtun" {
-		activeConnMode = "vpn"
+	if activeConnMode != "socks" && activeConnMode != "rawtun" && activeConnMode != "vpn" {
+		log.Fatal("[КЛИЕНТ] Неизвестный режим")
+	}
+	if runtime.GOOS == "linux" && service == nil && activeConnMode == "vpn" && *exportPath == "" && !*checkHashes && !*diagOnly && !*pingOnly {
+		log.Fatal("[КЛИЕНТ] Для внешнего WireGuard укажите -export-wg или используйте -mode socks")
 	}
 	if activeConnMode == "socks" && *socksAuth {
 		if *socksUser == "" || *socksPass == "" {
@@ -437,97 +454,89 @@ func main() {
 	}
 	defer disp.Shutdown()
 
-	configCh := make(chan string, 1)
-	configDone := make(chan struct{})
-	go func() {
-		defer close(configDone)
-		select {
-		case rawConf, ok := <-configCh:
-			if !ok || rawConf == "" {
-				return
+	session := clientrun.Start(ctx, cancel, func(ctx context.Context, rawConf string) error {
+		if strings.HasPrefix(rawConf, "RAWCONF:") {
+			parts := strings.Split(strings.TrimPrefix(rawConf, "RAWCONF:"), "|")
+			if len(parts) != 3 {
+				return fmt.Errorf("[RAW] Некорректный RAWCONF")
+			}
+			ip, dnsCSV, mtuStr := parts[0], parts[1], parts[2]
+			fmt.Println()
+			fmt.Println("╔══════════════ RAW Конфиг ══════════════╗")
+			fmt.Printf("║ %-40s ║\n", fmt.Sprintf("IP = %s", ip))
+			fmt.Printf("║ %-40s ║\n", fmt.Sprintf("DNS = %s", dnsCSV))
+			fmt.Printf("║ %-40s ║\n", fmt.Sprintf("MTU = %s", mtuStr))
+			fmt.Println("╚══════════════════════════════════════╝")
+
+			if *tunFdSock == "" {
+				return fmt.Errorf("[RAW] Ошибка: -tun-fd-sock не указан")
 			}
 
-			if strings.HasPrefix(rawConf, "RAWCONF:") {
-				parts := strings.Split(strings.TrimPrefix(rawConf, "RAWCONF:"), "|")
-				if len(parts) != 3 {
-					log.Printf("[RAW] Некорректный RAWCONF: %q", rawConf)
-					return
+			log.Println("[RAW] Ожидание TUN fd от Android...")
+			var tunFile *os.File
+			var fdErr error
+			attempt := 0
+			for {
+				attempt++
+				tunFile, fdErr = recvTunFD(ctx, *tunFdSock)
+				if fdErr == nil {
+					break
 				}
-				ip, dnsCSV, mtuStr := parts[0], parts[1], parts[2]
-				fmt.Println()
-				fmt.Println("╔══════════════ RAW Конфиг ══════════════╗")
-				fmt.Printf("║ %-40s ║\n", fmt.Sprintf("IP = %s", ip))
-				fmt.Printf("║ %-40s ║\n", fmt.Sprintf("DNS = %s", dnsCSV))
-				fmt.Printf("║ %-40s ║\n", fmt.Sprintf("MTU = %s", mtuStr))
-				fmt.Println("╚══════════════════════════════════════╝")
-
-				if *tunFdSock == "" {
-					log.Println("[RAW] Ошибка: -tun-fd-sock не указан")
-					return
+				rawDiagf("recvTunFD попытка #%d неудачна: %v (повтор через 200мс)", attempt, fdErr)
+				select {
+				case <-ctx.Done():
+					rawDiagf("recvTunFD: ctx отменён, прекращаю попытки")
+					return nil
+				case <-time.After(200 * time.Millisecond):
 				}
-
-				log.Println("[RAW] Ожидание TUN fd от Android...")
-				var tunFile *os.File
-				var fdErr error
-				attempt := 0
-				for {
-					attempt++
-					tunFile, fdErr = recvTunFD(ctx, *tunFdSock)
-					if fdErr == nil {
-						break
-					}
-					rawDiagf("recvTunFD попытка #%d неудачна: %v (повтор через 200мс)", attempt, fdErr)
-					select {
-					case <-ctx.Done():
-						rawDiagf("recvTunFD: ctx отменён, прекращаю попытки")
-						return
-					case <-time.After(200 * time.Millisecond):
-					}
-				}
-				rawDiagf("recvTunFD успешен на попытке #%d, fd=%v", attempt, tunFile.Fd())
-				disp.AttachTUN(tunFile)
-				log.Println("[RAW] TUN подключён, трафик пошёл")
-				return
 			}
+			rawDiagf("recvTunFD успешен на попытке #%d, fd=%v", attempt, tunFile.Fd())
+			disp.AttachTUN(tunFile)
+			log.Println("[RAW] TUN подключён, трафик пошёл")
+			return nil
+		}
 
-			finalConf := rawConf
-			if !strings.Contains(finalConf, "MTU =") {
-				lines := strings.Split(finalConf, "\n")
-				var newLines []string
-				for _, line := range lines {
-					newLines = append(newLines, line)
-					if strings.TrimSpace(line) == "[Interface]" {
-						newLines = append(newLines, "MTU = 1280")
-					}
+		finalConf := rawConf
+		if !strings.Contains(finalConf, "MTU =") {
+			lines := strings.Split(finalConf, "\n")
+			var newLines []string
+			for _, line := range lines {
+				newLines = append(newLines, line)
+				if strings.TrimSpace(line) == "[Interface]" {
+					newLines = append(newLines, "MTU = 1280")
 				}
-				finalConf = strings.Join(newLines, "\n")
 			}
+			finalConf = strings.Join(newLines, "\n")
+		}
+		if service != nil {
+			return service(ctx, finalConf)
+		}
+		if *exportPath != "" {
+			if err := exportWG(*exportPath, finalConf); err != nil {
+				return fmt.Errorf("[КОНФИГ] Ошибка сохранения: %w", err)
+			}
+		}
+		// TunnelManager reads this frame from the Android child process pipe.
+		if runtime.GOOS == "android" && activeConnMode == "vpn" {
 			fmt.Println()
 			fmt.Println("╔══════════════ WireGuard Конфиг ══════════════╗")
 			for _, line := range strings.Split(finalConf, "\n") {
 				fmt.Printf("║ %-44s ║\n", line)
 			}
 			fmt.Println("╚══════════════════════════════════════════════╝")
-			if err := os.WriteFile("wg-turn.conf", []byte(finalConf+"\n"), 0600); err != nil {
-				log.Printf("[КОНФИГ] Ошибка сохранения: %v", err)
-			} else {
-				log.Println("[КОНФИГ] Сохранён в wg-turn.conf")
-			}
-
-			if activeConnMode == "socks" {
-				dev, tnet, err := startUserspaceWireGuard(finalConf)
-				if err != nil {
-					log.Printf("[SOCKS] Ошибка userspace WG: %v", err)
-					return
-				}
-				defer dev.Close()
-				if err := runSocks5Server(ctx, *socksAddr, tnet, *socksAuth, *socksUser, *socksPass); err != nil {
-					log.Printf("[SOCKS] Сервер остановлен: %v", err)
-				}
-			}
-		case <-ctx.Done():
 		}
-	}()
+		if activeConnMode == "socks" {
+			dev, tnet, err := startUserspaceWireGuard(finalConf)
+			if err != nil {
+				return fmt.Errorf("[SOCKS] Ошибка userspace WG: %w", err)
+			}
+			defer dev.Close()
+			if err := runSocks5Server(ctx, *socksAddr, tnet, *socksAuth, *socksUser, *socksPass); err != nil {
+				return fmt.Errorf("[SOCKS] Сервер остановлен: %w", err)
+			}
+		}
+		return nil
+	})
 
 	if activeVkAuthMode == vkAuthModeTeams {
 		enableTeamsUseTracking()
@@ -572,7 +581,7 @@ func main() {
 		gID := g + 1
 		var cc chan<- string
 		if isFirst {
-			cc = configCh
+			cc = session.Config()
 		}
 
 		wg.Add(1)
@@ -583,14 +592,8 @@ func main() {
 		}(gID, isFirst, cc, ids, g, myWaitReady, mySignalReady)
 	}
 
-	waitForWorkers(&wg, cancel, configCh, configDone)
+	if err := session.Wait(&wg); err != nil {
+		log.Fatal(err)
+	}
 	log.Println("[КЛИЕНТ] Все воркеры завершены")
-}
-
-func waitForWorkers(wg *sync.WaitGroup, cancel context.CancelFunc, configCh chan string, configDone <-chan struct{}) {
-	wg.Wait()
-	// SOCKS5 and backup listeners need cancellation to release configDone.
-	cancel()
-	close(configCh)
-	<-configDone
 }

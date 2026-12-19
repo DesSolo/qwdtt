@@ -1,0 +1,25 @@
+[Unit]
+Description=qWDTT local SOCKS5 client
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+DynamicUser=yes
+StateDirectory=wdtt-client
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/wdtt-client
+LoadCredential=profile:/etc/wdtt/client.qwdtt
+ExecStart=/usr/local/bin/wdtt-client -profile ${CREDENTIALS_DIRECTORY}/profile -mode socks -socks 127.0.0.1:1080
+Restart=always
+RestartSec=10s
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

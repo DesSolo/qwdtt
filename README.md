@@ -1,8 +1,8 @@
 # qWDTT
 
-Android-клиент для VPN-туннеля WireGuard, который ходит до вашего VPS через TURN relay VK — снаружи это выглядит как зашифрованный медиапоток звонка WebRTC, а не как классический VPN.
+qWDTT подключается к вашему VPS через WireGuard и TURN-серверы VK. На Android доступны VPN и SOCKS5, на Linux — локальный SOCKS5-прокси.
 
-**Пакет:** `net.qwdtt.client` · **Версия:** 1.5.1
+**Пакет:** `net.qwdtt.client` · **Версия:** 1.6.0
 
 Совместим с сервером и протоколом **WDTT** (оригинал: [amurcanov/proxy-turn-vk-android](https://github.com/amurcanov/proxy-turn-vk-android)). Сервер `wdtt-server`, ссылки `wdtt://`, WRAP/RTP и анонимный VK-auth работают так же — можно поднять VPS оригинальным деплоем и подключиться qWDTT.
 
@@ -186,12 +186,59 @@ qwdtt://config?name=Дом&peer=1.2.3.4:56000&hashes=хеш1,хеш2&workers=18&
 
 ---
 
+## Linux-клиент (SOCKS5)
+
+В [Releases](https://github.com/DesSolo/qwdtt/releases) выберите `amd64` для x86-64 или `arm64` для AArch64. Скачайте клиент и одноимённый файл `.sha256`. Для установки службы также скачайте `wdtt-client.service` и его `.sha256`.
+
+Сохраните одну ссылку `qwdtt://config?…` или `wdtt://…` в файле `client.qwdtt` с правами `0600`. Ссылка содержит пароль. Для запуска от своего пользователя выполните в каталоге загрузки
+
+```bash
+tag=v1.6.0
+arch=amd64
+client="wdtt-client_${tag}_linux_${arch}"
+sha256sum -c "$client.sha256" &&
+  sudo install -m 0755 "$client" /usr/local/bin/wdtt-client
+wdtt-client -profile ./client.qwdtt
+```
+
+По умолчанию прокси слушает `127.0.0.1:1080`. Проверьте через него доступ к нужному адресу из другого терминала, например `curl --socks5-hostname 127.0.0.1:1080 https://example.org/`. Для остановки нажмите Ctrl+C. Системные маршруты и DNS остаются прежними.
+
+- Без хешей звонков клиент выбирает VK Teams. С хешами используется анонимный вход. Выбрать Teams явно можно флагом `-vk-auth teams`.
+- Параметры командной строки имеют приоритет над профилем. Поле `port` задаёт локальный UDP-порт WireGuard. Адрес TCP-прокси меняется через `-socks`.
+- Клиент берёт стабильный идентификатор устройства из хеша `/etc/machine-id`. Для существующей привязки или на машине без этого файла задайте `-device-id` явно.
+- Для экспорта укажите `-export-wg ./wg-turn.conf`. Клиент создаёт новый файл с правами `0600` и отказывается перезаписывать существующий. Конфигурация содержит приватный ключ и использует локальный транспорт работающего клиента.
+
+### Автозапуск через systemd
+
+Сначала остановите ручной экземпляр. Для [примера службы](packaging/wdtt-client.service) нужен systemd с поддержкой `LoadCredential`. На клиентской машине выполните
+
+```bash
+sha256sum -c wdtt-client.service.sha256 &&
+  sudo install -m 0644 wdtt-client.service /etc/systemd/system/
+sudo install -D -m 0600 client.qwdtt /etc/wdtt/client.qwdtt
+sudo systemctl daemon-reload
+sudo systemctl enable --now wdtt-client
+sudo systemctl status wdtt-client
+```
+
+После замены профиля выполните `sudo systemctl restart wdtt-client`. Для остановки используйте `sudo systemctl stop wdtt-client`.
+
 ## Сервер
 
 `server/` → бинарь `wdtt-server`: DTLS, WRAP/RTP, выдача WG-конфига, `/etc/wdtt/passwords.json`, Telegram-бот.
 
 В GitHub Releases доступны Linux-бинарники `wdtt-server_<tag>_linux_amd64` и
 `wdtt-server_<tag>_linux_arm64` с файлами `.sha256`.
+
+На VPS нужны доступ к `/dev/net/tun`, `iproute2` и для автоматического NAT — `iptables` или `nft`. Подготовьте файл `owner-password` с паролем владельца и правами `0600`. Пример первого запуска на отдельном сервере
+
+```bash
+server=wdtt-server_v1.6.0_linux_amd64
+sha256sum -c "$server.sha256" &&
+  sudo install -m 0755 "$server" /usr/local/bin/wdtt-server
+sudo install -D -m 0600 owner-password /etc/wdtt/owner-password
+sudo /usr/local/bin/wdtt-server -password-file /etc/wdtt/owner-password
+```
 
 По умолчанию сервер включает IPv4 forwarding, настраивает NAT и FORWARD, а
 также применяет сетевые sysctl. Если эти настройки ведёт другой
@@ -228,7 +275,9 @@ export ANDROID_NDK_HOME=/path/to/android-ndk
 
 Одна ABI: `./scripts/build-go-lib.sh arm64-v8a`
 
-Для ручного выпуска в GitHub Actions используйте [`.github/workflows/manual-release.yml`](.github/workflows/manual-release.yml). Он публикует подписанный APK, Linux-бинарники сервера и их контрольные суммы под выбранной меткой.
+Для сборки Linux без Android SDK нужен Go 1.26. Команда `./scripts/build-linux.sh v1.6.0` создаёт в `dist/` клиент и сервер для amd64 и arm64, пример службы и SHA-256 каждого файла.
+
+Для ручного выпуска в GitHub Actions используйте [`.github/workflows/manual-release.yml`](.github/workflows/manual-release.yml). Он публикует подписанный APK, Linux-бинарники клиента и сервера, службу systemd и контрольные суммы под выбранной меткой.
 
 Обновление из `SpaceNeuroX/master` оформляется pull request командой `./scripts/update-upstream.sh`.
 

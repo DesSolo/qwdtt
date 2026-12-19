@@ -1,11 +1,11 @@
 name: Ручной выпуск
-# Ручной выпуск подписанного APK и Linux-бинарников сервера.
+# Ручной выпуск подписанного APK и Linux-бинарников клиента и сервера.
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Метка выпуска, например v1.2.5
+        description: Метка выпуска, например v1.6.0
         required: true
         type: string
       notes:
@@ -14,10 +14,10 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  android:
     runs-on: ubuntu-latest
 
     steps:
@@ -25,6 +25,24 @@ jobs:
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           fetch-depth: 0
+
+      - name: Проверить метку версии
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          VERSION_NAME="$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n1)"
+          EXPECTED_TAG="v${VERSION_NAME#v}"
+
+          if [ -z "$VERSION_NAME" ]; then
+            echo "Не удалось определить versionName" >&2
+            exit 1
+          fi
+
+          if [ "$INPUT_TAG" != "$EXPECTED_TAG" ]; then
+            echo "Метка $INPUT_TAG не совпадает с versionName=$VERSION_NAME" >&2
+            echo "Ожидалась метка $EXPECTED_TAG" >&2
+            exit 1
+          fi
 
       - name: Настроить Java
         uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9
@@ -36,7 +54,10 @@ jobs:
       - name: Настроить Go
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
         with:
-          go-version-file: go.mod
+          go-version-file: go_client/go.mod
+          cache-dependency-path: |
+            go.sum
+            go_client/go.sum
           cache: true
 
       - name: Настроить Android SDK
@@ -74,24 +95,6 @@ jobs:
             printf 'KEY_PASSWORD=%s\n' "$ANDROID_KEY_PASSWORD"
           } > "$GITHUB_WORKSPACE/local.properties"
 
-      - name: Проверить метку версии
-        env:
-          INPUT_TAG: ${{ inputs.tag }}
-        run: |
-          VERSION_NAME="$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n1)"
-          EXPECTED_TAG="v${VERSION_NAME#v}"
-
-          if [ -z "$VERSION_NAME" ]; then
-            echo "Не удалось определить versionName" >&2
-            exit 1
-          fi
-
-          if [ "$INPUT_TAG" != "$EXPECTED_TAG" ]; then
-            echo "Метка $INPUT_TAG не совпадает с versionName=$VERSION_NAME" >&2
-            echo "Ожидалась метка $EXPECTED_TAG" >&2
-            exit 1
-          fi
-
       - name: Собрать release apk
         run: |
           chmod +x gradlew scripts/*.sh
@@ -115,18 +118,7 @@ jobs:
 
           FINAL_APK="dist/qWDTT_${INPUT_TAG}.apk"
           cp "$APK_PATH" "$FINAL_APK"
-          sha256sum "$FINAL_APK" > "${FINAL_APK}.sha256"
-
-      - name: Собрать сервер для Linux
-        env:
-          INPUT_TAG: ${{ inputs.tag }}
-        run: |
-          mkdir -p dist
-          for arch in amd64 arm64; do
-            binary="wdtt-server_${INPUT_TAG}_linux_${arch}"
-            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -mod=readonly -trimpath -ldflags="-s -w" -o "dist/$binary" ./server
-            (cd dist && sha256sum "$binary" > "$binary.sha256")
-          done
+          (cd dist && sha256sum "qWDTT_${INPUT_TAG}.apk" > "qWDTT_${INPUT_TAG}.apk.sha256")
 
       - name: Проверить подпись apk
         env:
@@ -176,8 +168,58 @@ jobs:
       - name: Сохранить артефакты процесса
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: release-${{ inputs.tag }}
+          name: android
           path: dist/
+          if-no-files-found: error
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - name: Настроить Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go_client/go.mod
+          cache-dependency-path: |
+            go.sum
+            go_client/go.sum
+          cache: true
+
+      - name: Проверить и собрать Linux
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          go test ./...
+          (cd go_client && go test ./...)
+          scripts/build-linux.sh "$INPUT_TAG"
+
+      - name: Сохранить артефакты процесса
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: linux
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    needs: [android, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Проверить полный комплект файлов и SHA-256
+        working-directory: dist
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          for file in "qWDTT_${INPUT_TAG}.apk" wdtt-{client,server}_"$INPUT_TAG"_linux_{amd64,arm64} wdtt-client.service; do
+            test -s "$file"
+            sha256sum -c "$file.sha256"
+          done
 
       - name: Создать выпуск
         env:
@@ -191,17 +233,14 @@ jobs:
           else
             {
               printf 'Ручной выпуск %s.\n' "$INPUT_TAG"
-              printf 'Собрано и подписано в GitHub Actions.\n'
+              printf 'Подписанный APK, клиент и сервер Linux для amd64 и arm64.\n'
             } > "$NOTES_FILE"
           fi
 
           gh release create "$INPUT_TAG" \
-            "dist/qWDTT_${INPUT_TAG}.apk" \
-            "dist/qWDTT_${INPUT_TAG}.apk.sha256" \
-            "dist/wdtt-server_${INPUT_TAG}_linux_amd64" \
-            "dist/wdtt-server_${INPUT_TAG}_linux_amd64.sha256" \
-            "dist/wdtt-server_${INPUT_TAG}_linux_arm64" \
-            "dist/wdtt-server_${INPUT_TAG}_linux_arm64.sha256" \
+            "dist/qWDTT_${INPUT_TAG}.apk"{,.sha256} \
+            dist/wdtt-{client,server}_"$INPUT_TAG"_linux_{amd64,arm64}{,.sha256} \
+            dist/wdtt-client.service{,.sha256} \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "qWDTT $INPUT_TAG" \
