@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-GO_DIR="$ROOT_DIR/go_client"
+GO_DIR="$ROOT_DIR/client"
 ABI="${1:-arm64-v8a}"
 API_LEVEL="${ANDROID_NATIVE_API_LEVEL:-21}"
 NDK_DIR="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
@@ -46,8 +46,8 @@ if [[ -n "$NDK_DIR" && ! -d "$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64" ]];
   NDK_DIR=""
 fi
 
-if [[ -z "$NDK_DIR" && -f "$ROOT_DIR/local.properties" ]]; then
-  SDK_DIR="$(grep -E '^sdk\.dir=' "$ROOT_DIR/local.properties" | head -n1 | cut -d= -f2- || true)"
+if [[ -z "$NDK_DIR" && -f "$ROOT_DIR/android/local.properties" ]]; then
+  SDK_DIR="$(grep -E '^sdk\.dir=' "$ROOT_DIR/android/local.properties" | head -n1 | cut -d= -f2- || true)"
   if [[ -n "$SDK_DIR" ]]; then
     NDK_DIR="$(find "$SDK_DIR/ndk" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | sort -V | tail -n1 || true)"
   fi
@@ -70,13 +70,7 @@ if [[ ! -x "$CC" ]]; then
   exit 1
 fi
 
-echo "Refreshing Go checksums"
-(
-  cd "$GO_DIR"
-  go mod tidy -e
-)
-
-OUT_DIR="$ROOT_DIR/app/src/main/jniLibs/$ABI"
+OUT_DIR="$ROOT_DIR/android/app/src/main/jniLibs/$ABI"
 mkdir -p "$OUT_DIR"
 
 echo "Building $ABI -> $OUT_DIR/libclient.so"
@@ -84,10 +78,10 @@ echo "Building $ABI -> $OUT_DIR/libclient.so"
   cd "$GO_DIR"
   if needs_checklinkname_flag; then
     GOOS=android GOARCH="$GOARCH" CGO_ENABLED=1 CC="$CC" \
-      go build -trimpath -ldflags=-checklinkname=0 -o "$OUT_DIR/libclient.so" .
+      go build -mod=readonly -trimpath -ldflags=-checklinkname=0 -o "$OUT_DIR/libclient.so" .
   else
     GOOS=android GOARCH="$GOARCH" CGO_ENABLED=1 CC="$CC" \
-      go build -trimpath -o "$OUT_DIR/libclient.so" .
+      go build -mod=readonly -trimpath -o "$OUT_DIR/libclient.so" .
   fi
 )
 

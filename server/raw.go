@@ -35,7 +35,7 @@ import (
 // распределение по воркерам нужно делать явно.
 const downlinkMaxDwellMS = 15
 
-// downlinkChunkSizeFor зеркалит chunkSizeFor из go_client/dispatcher.go —
+// downlinkChunkSizeFor зеркалит chunkSizeFor из client/dispatcher.go —
 // это отдельный Go-модуль (собственный go.mod), общий код не переиспользуется,
 // но пороги должны совпадать с клиентскими для симметричного поведения.
 func downlinkChunkSizeFor(pktSize int) int {
@@ -512,7 +512,7 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter) 
 		}
 		lastActivity = time.Now()
 		// Keepalive: первый байт 0xFF, размер переменный (25-44 байта,
-		// имитация OPUS-тишины — см. keepaliveMinSize/MaxSize в go_client/
+		// имитация OPUS-тишины — см. keepaliveMinSize/MaxSize в client/
 		// session.go). Раньше был жёстко 1 байт; первый байт настоящего
 		// IPv4-пакета всегда 0x45 (версия 4, IHL 5) и никогда не 0xFF, так
 		// что разбор по первому байту безопасен для любой длины.

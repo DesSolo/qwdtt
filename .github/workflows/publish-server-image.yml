@@ -7,9 +7,8 @@ on:
       - master
     paths:
       - server/**
-      - go.mod
-      - go.sum
-      - docker/wdtt/**
+      - deploy/docker/**
+      - .dockerignore
       - .github/workflows/publish-server-image.yml
   workflow_dispatch:
 
@@ -22,7 +21,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE_NAME: ghcr.io/makriq-org/qwdtt/wdtt-server
+  IMAGE_NAME: ghcr.io/dessolo/qwdtt/wdtt-server
 
 jobs:
   publish:
@@ -46,7 +45,7 @@ jobs:
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
         with:
           context: .
-          file: docker/wdtt/Dockerfile
+          file: deploy/docker/Dockerfile
           platforms: linux/amd64
           pull: true
           push: true

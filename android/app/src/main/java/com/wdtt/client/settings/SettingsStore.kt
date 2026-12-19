@@ -50,7 +50,7 @@ class SettingsStore(context: Context) {
                 .distinct()
                 .joinToString(",")
         }
-        /** Потолок потоков Go-клиента (go_client/main.go, maxWorkers). */
+        /** Потолок потоков Go-клиента (client/main.go, maxWorkers). */
         const val MAX_TOTAL_WORKERS = 162
 
         /** Макс. потоков: 27 на каждый хеш (1→27, 2→54 … 6→162). */
@@ -77,7 +77,7 @@ class SettingsStore(context: Context) {
          */
         const val TEAMS_MAX_WORKERS = 54
 
-        /** Стоит вместо хеша звонка там, где он обязателен (go_client/creds_teams.go). */
+        /** Стоит вместо хеша звонка там, где он обязателен (client/creds_teams.go). */
         const val TEAMS_LINK_PLACEHOLDER = "vkteams"
 
         /** Потоков в режиме VK Teams: кратно 9, от 9 до [TEAMS_MAX_WORKERS]. */

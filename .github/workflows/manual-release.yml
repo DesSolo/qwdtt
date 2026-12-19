@@ -39,7 +39,7 @@ jobs:
           fetch-depth: 0
       - name: Сверить тег с версией Android и выбранным коммитом
         run: |
-          version=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)
+          version=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' android/app/build.gradle.kts)
           if [[ ! "$INPUT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ || "${INPUT_TAG%%-rc.*}" != "v$version" ]]; then
             echo "Ожидается v$version или v$version-rc.N" >&2
             exit 1
@@ -78,10 +78,10 @@ jobs:
       - name: Настроить Go
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
         with:
-          go-version-file: go_client/go.mod
+          go-version-file: client/go.mod
           cache-dependency-path: |
-            go.sum
-            go_client/go.sum
+            server/go.sum
+            client/go.sum
           cache: true
 
       - name: Настроить Android SDK
@@ -109,7 +109,7 @@ jobs:
           test -n "$ANDROID_KEY_ALIAS"
           test -n "$ANDROID_KEY_PASSWORD"
 
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$GITHUB_WORKSPACE/release.keystore"
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$GITHUB_WORKSPACE/android/release.keystore"
 
           {
             printf 'sdk.dir=%s\n' "$ANDROID_SDK_ROOT"
@@ -117,20 +117,20 @@ jobs:
             printf 'KEYSTORE_PASSWORD=%s\n' "$ANDROID_KEYSTORE_PASSWORD"
             printf 'KEY_ALIAS=%s\n' "$ANDROID_KEY_ALIAS"
             printf 'KEY_PASSWORD=%s\n' "$ANDROID_KEY_PASSWORD"
-          } > "$GITHUB_WORKSPACE/local.properties"
+          } > "$GITHUB_WORKSPACE/android/local.properties"
 
       - name: Собрать release apk
         run: |
-          chmod +x gradlew scripts/*.sh
-          ./gradlew --no-daemon :app:assembleRelease
+          chmod +x android/gradlew scripts/*.sh
+          ./android/gradlew -p android --no-daemon :app:assembleRelease
 
       - name: Подготовить APK
         run: |
           mkdir -p dist
 
-          APK_PATH="$(find app/build/outputs/apk/release -type f -name '*universal*.apk' | sort | head -n1)"
+          APK_PATH="$(find android/app/build/outputs/apk/release -type f -name '*universal*.apk' | sort | head -n1)"
           if [ -z "$APK_PATH" ]; then
-            APK_PATH="$(find app/build/outputs/apk/release -type f -name '*release.apk' | sort | head -n1)"
+            APK_PATH="$(find android/app/build/outputs/apk/release -type f -name '*release.apk' | sort | head -n1)"
           fi
 
           if [ -z "$APK_PATH" ]; then
@@ -155,7 +155,7 @@ jobs:
 
           EXPECTED_SHA256="$(
             keytool -list -v \
-              -keystore "$GITHUB_WORKSPACE/release.keystore" \
+              -keystore "$GITHUB_WORKSPACE/android/release.keystore" \
               -storepass "$ANDROID_KEYSTORE_PASSWORD" \
               -keypass "$ANDROID_KEY_PASSWORD" \
               -alias "$ANDROID_KEY_ALIAS" |
@@ -219,16 +219,16 @@ jobs:
       - name: Настроить Go
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
         with:
-          go-version-file: go_client/go.mod
+          go-version-file: client/go.mod
           cache-dependency-path: |
-            go.sum
-            go_client/go.sum
+            server/go.sum
+            client/go.sum
           cache: true
 
       - name: Проверить сервер и клиент
         run: |
-          go test ./...
-          (cd go_client && go test ./...)
+          go -C server test ./...
+          go -C client test ./...
 
   release:
     needs: [version, android, tests]
@@ -246,10 +246,10 @@ jobs:
       - name: Настроить Go
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
         with:
-          go-version-file: go_client/go.mod
+          go-version-file: client/go.mod
           cache-dependency-path: |
-            go.sum
-            go_client/go.sum
+            server/go.sum
+            client/go.sum
           cache: true
 
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
@@ -270,7 +270,7 @@ jobs:
           if [[ "${{ needs.android.result }}" == success ]]; then
             test -s "release-input/qWDTT_${INPUT_TAG}.apk"
           fi
-          test -s packaging/wdtt-client.service
+          test -s deploy/systemd/wdtt-client.service
           goreleaser check
           printf '%s\n' "$INPUT_NOTES" > "$RUNNER_TEMP/header.md"
           if ! git show-ref --verify --quiet "refs/tags/$INPUT_TAG"; then

@@ -135,7 +135,7 @@ tasks.register<Exec>("buildNativeLibs") {
     group = "build"
     description = "Build Go client binaries for Android ABIs and copy them into app/src/main/jniLibs"
     workingDir = rootDir
-    commandLine("bash", rootDir.resolve("scripts/build-native-libs.sh").absolutePath)
+    commandLine("bash", rootDir.parentFile.resolve("scripts/build-native-libs.sh").absolutePath)
     environment(
         "TARGET_ABIS",
         providers.gradleProperty("targetAbis").orNull?.replace(',', ' ')
@@ -146,7 +146,7 @@ tasks.register<Exec>("buildNativeLibs") {
 tasks.register<Exec>("buildServerAsset") {
     group = "build"
     description = "Build Linux server binary and copy it into app assets"
-    workingDir = rootDir
+    workingDir = rootDir.parentFile.resolve("server")
     environment("GOOS", "linux")
     environment("GOARCH", "amd64")
     environment("CGO_ENABLED", "0")
@@ -156,7 +156,7 @@ tasks.register<Exec>("buildServerAsset") {
         "-trimpath",
         "-o",
         rootDir.resolve("app/src/main/assets/server").absolutePath,
-        "./server",
+        ".",
     )
 }
 

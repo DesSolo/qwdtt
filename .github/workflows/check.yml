@@ -26,7 +26,10 @@ jobs:
       - name: Настроить Go
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
         with:
-          go-version-file: go.mod
+          go-version-file: client/go.mod
+          cache-dependency-path: |
+            server/go.sum
+            client/go.sum
           cache: true
 
       - name: Настроить Android SDK
@@ -44,12 +47,12 @@ jobs:
 
       - name: Запустить испытания
         run: |
-          chmod +x gradlew scripts/*.sh
-          go mod download
-          (cd go_client && go mod download)
-          go test ./...
-          (cd go_client && go test ./...)
-          ./gradlew --no-daemon :app:testDebugUnitTest
+          chmod +x android/gradlew scripts/*.sh
+          go -C server mod download
+          go -C client mod download
+          go -C server test ./...
+          go -C client test ./...
+          ./android/gradlew -p android --no-daemon :app:testDebugUnitTest
 
   linux-snapshot:
     runs-on: ubuntu-latest
@@ -60,10 +63,10 @@ jobs:
       - name: Настроить Go
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
         with:
-          go-version-file: go_client/go.mod
+          go-version-file: client/go.mod
           cache-dependency-path: |
-            go.sum
-            go_client/go.sum
+            server/go.sum
+            client/go.sum
           cache: true
 
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de
@@ -78,4 +81,4 @@ jobs:
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
 
       - name: Собрать образ сервера
-        run: docker build --tag wdtt-server:check --file docker/wdtt/Dockerfile .
+        run: docker build --tag wdtt-server:check --file deploy/docker/Dockerfile .

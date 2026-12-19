@@ -21,8 +21,8 @@ const val UPDATE_CHECK_NEVER = -1
 const val DEFAULT_UPDATE_CHECK_INTERVAL_HOURS = 12
 
 private const val UPDATE_LOG_TAG = "qWDTT"
-private const val GITHUB_OWNER = "makriq-org"
-private const val GITHUB_REPO = "proxy-turn-vk-android"
+private const val GITHUB_OWNER = "DesSolo"
+private const val GITHUB_REPO = "qwdtt"
 private const val GITHUB_REPO_PATH = "$GITHUB_OWNER/$GITHUB_REPO"
 private const val GITHUB_RELEASES_URL = "https://api.github.com/repos/$GITHUB_REPO_PATH/releases?per_page=30"
 private const val GITHUB_LATEST_RELEASE_URL = "https://api.github.com/repos/$GITHUB_REPO_PATH/releases/latest"

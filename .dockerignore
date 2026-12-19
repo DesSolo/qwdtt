@@ -1,0 +1,8 @@
+# The server image only needs the Go module and its entrypoint.
+**
+!server/
+!server/**
+!deploy/
+!deploy/docker/
+!deploy/docker/entrypoint.sh
+!deploy/docker/Dockerfile

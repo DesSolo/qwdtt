@@ -116,12 +116,12 @@ object TunnelManager {
     val activeWorkers = MutableStateFlow(0)
     val isReconnecting = MutableStateFlow(false)
     val connectionPipeline = MutableStateFlow(ConnectionPipelineState())
-    /** Проверка соединения через VK (см. ConnectionDiagnostics, go_client/netdiag.go). */
+    /** Проверка соединения через VK (см. ConnectionDiagnostics, client/netdiag.go). */
     val diagnostics = MutableStateFlow(DiagnosticsState())
     @Volatile private var diagTriggerFile: java.io.File? = null
     /** Проверку попросили до запуска процесса — триггер создаётся вместе с ним. */
     @Volatile private var pendingManualDiag = false
-    /** Экран включён — Go реже шлёт keepalive, пока он выключен (go_client/liveness.go). */
+    /** Экран включён — Go реже шлёт keepalive, пока он выключен (client/liveness.go). */
     @Volatile private var screenOn = true
     /** Строки в stdin Go-процесса пишутся из разных потоков — не даём им перемешаться. */
     private val goStdinLock = Any()
@@ -1312,7 +1312,7 @@ object TunnelManager {
                         return@forEachLine
                     } else if (lineTrim.isNotEmpty() && !lineTrim.contains("ВОРКЕР")) {
                         // Если строка вообще ни подо что не подошла (например, panic или linker error)
-                        // [RAW-DIAG] из go_client (см. rawDiagf в go_client/raw_diag.go) — в обычном
+                        // [RAW-DIAG] из go_client (см. rawDiagf в client/raw_diag.go) — в обычном
                         // (не подробном) режиме в UI-лог НЕ идут, только в logcat (см. ниже), иначе
                         // экран логов забивается десятками технических строк на каждое подключение.
                         // Реальный "немой зависон" всё равно будет виден: recvTunFD/readLoop таймауты

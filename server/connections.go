@@ -411,7 +411,7 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 const wrapKeyLen = 32
 
 // keepalivePong — ответ на keepalive клиента: один байт 0xFF. По нему
-// клиент понимает, что поток жив (go_client/session.go, проверка живости),
+// клиент понимает, что поток жив (client/session.go, проверка живости),
 // и снимает поток, на котором ответы перестали приходить. Ровно один байт:
 // все версии клиента такой пакет молча пропускают (n == 1 && b[0] == 0xFF),
 // старые тоже. На однобайтовые keepalive самых старых клиентов не отвечаем —

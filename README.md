@@ -174,7 +174,7 @@ qwdtt://config?name=Дом&peer=1.2.3.4:56000&hashes=хеш1,хеш2&workers=18&
 
 ## Быстрый старт
 
-1. APK из [релизов](https://github.com/makriq-org/qwdtt/releases) или сборка ниже.
+1. APK из [релизов](https://github.com/DesSolo/qwdtt/releases) или сборка ниже.
 2. Сервер: вкладка **Деплой** или уже настроенный VPS с `wdtt-server`.
 3. Профиль: вставьте `wdtt://…` / `qwdtt://…`, QR или заполните профиль вручную.
 4. Ссылки на звонки и вход в VK не нужны: по умолчанию приложение само создаёт звонок через VK Teams. Запасной способ «Ссылки VK» — групповой звонок → ссылка `vk.com/call/join/…` или только хеш после `/join/` — включается в настройках туннеля.
@@ -210,7 +210,7 @@ wdtt-client -profile ./client.qwdtt
 
 ### Автозапуск через systemd
 
-Сначала остановите ручной экземпляр. Для [примера службы](packaging/wdtt-client.service) нужен systemd с поддержкой `LoadCredential`. На клиентской машине выполните
+Сначала остановите ручной экземпляр. Для [примера службы](deploy/systemd/wdtt-client.service) нужен systemd с поддержкой `LoadCredential`. На клиентской машине выполните
 
 ```bash
 printf '%s  %s\n' "$(cat wdtt-client.service.sha256)" wdtt-client.service | sha256sum -c - &&
@@ -246,13 +246,13 @@ sudo /usr/local/bin/wdtt-server -password-file /etc/wdtt/owner-password
 интерфейсы туннеля, а правила firewall, forwarding и NAT для `wdtt0` и
 опционального `wdttraw0` задаются на хосте.
 
-Готовый public-образ для `linux/amd64` публикуется в GHCR при изменении серверной части:
+После успешной [публикации в GHCR](.github/workflows/publish-server-image.yml) образ для `linux/amd64` можно скачать командой
 
 ```bash
-docker pull ghcr.io/makriq-org/qwdtt/wdtt-server:prod
+docker pull ghcr.io/dessolo/qwdtt/wdtt-server:prod
 ```
 
-Каждая сборка также получает неизменяемую метку `sha-<commit>`.
+Каждая сборка также получает неизменяемую метку `sha-<commit>`. Локальная сборка из корня репозитория — `docker build -f deploy/docker/Dockerfile -t wdtt-server .`.
 
 | Параметр | Значение |
 |----------|----------|
@@ -267,13 +267,14 @@ docker pull ghcr.io/makriq-org/qwdtt/wdtt-server:prod
 
 ## Сборка
 
+Откройте каталог `android/` в Android Studio. Если у вас остался `local.properties` от старой версии, перенесите его в `android/` вместе с локальным файлом подписи, если он лежал рядом. Команды ниже выполняются из корня репозитория.
+
 ```bash
 export ANDROID_NDK_HOME=/path/to/android-ndk
-./scripts/build-native-libs.sh
-./gradlew :app:assembleDebug
+./android/gradlew -p android :app:assembleDebug
 ```
 
-Одна ABI: `./scripts/build-go-lib.sh arm64-v8a`
+Для сборки APK только под arm64 добавьте `-PtargetAbis=arm64-v8a`. Чтобы собрать только нативную библиотеку, выполните `./scripts/build-go-lib.sh arm64-v8a`.
 
 ### Linux и выпуск
 
@@ -288,7 +289,7 @@ goreleaser release --snapshot --clean
 
 Проверки в `master` и pull request включают пробную сборку Linux. [Выпуск qWDTT](.github/workflows/manual-release.yml) запускается при отправке тега или вручную через Actions → «Выпуск qWDTT» → Run workflow.
 
-- Тег `v1.6.0-rc.1` создаёт предварительный выпуск, `v1.6.0` — стабильный. Основная версия должна совпадать с `versionName` в `app/build.gradle.kts`.
+- Тег `v1.6.0-rc.1` создаёт предварительный выпуск, `v1.6.0` — стабильный. Основная версия должна совпадать с `versionName` в `android/app/build.gradle.kts`.
 - При ручном запуске выберите ветку и укажите тег. Отсутствующий тег будет создан на выбранном коммите после тестов и проверки подписи APK. Существующий тег должен указывать на этот же коммит. Поле `notes` добавляет вступление к списку изменений.
 - Для подготовленного вручную changelog добавьте файл `.github/releases/<тег>.md` до создания тега. Если файла нет, GoReleaser сформирует список изменений по коммитам.
 - Если секреты подписи Android отсутствуют, публикуется только Linux. Чтобы позже добавить APK, настройте секреты, выберите в ручном запуске тег выпуска, укажите его же в поле `tag` и включите `apk_only`.
@@ -300,11 +301,25 @@ goreleaser release --snapshot --clean
 
 ## Структура репозитория
 
-```text
-app/           Kotlin + Compose, VPN, WebView (VK auth, капча)
-go_client/     Нативный клиент → libclient.so
-server/        Серверная часть (совместима с WDTT)
-scripts/       Сборка Go под Android ABI
+| Каталог | Назначение |
+|---|---|
+| [android](android/) | Android-приложение на Kotlin и Compose |
+| [client](client/) | Linux-клиент SOCKS5 и нативный клиент Android |
+| [server](server/) | Сервер WDTT и API управления |
+| [deploy/systemd](deploy/systemd/) | Служба systemd для Linux-клиента |
+| [deploy/docker](deploy/docker/) | Образ сервера и скрипт запуска |
+| [docs/research](docs/research/) | Исследования и вспомогательные материалы |
+| [scripts](scripts/) | Сборка для Android и синхронизация с upstream |
+| [.github/workflows](.github/workflows/) | Проверки, выпуск и публикация образа |
+
+### Локальные проверки
+
+У сервера и клиента отдельные `go.mod`. Из корня проекта запустите оба набора тестов с Go 1.26. Gradle перед тестами собирает нативный клиент и сервер. Для этого нужны JDK 17, Android SDK Platform 35 и NDK 28.0.13004108. Укажите путь к NDK в `ANDROID_NDK_HOME`.
+
+```bash
+go -C server test ./...
+go -C client test ./...
+./android/gradlew -p android :app:testDebugUnitTest
 ```
 
 ---
@@ -317,4 +332,4 @@ scripts/       Сборка Go под Android ABI
 
 ## Происхождение
 
-Форк [proxy-turn-vk-android](https://github.com/amurcanov/proxy-turn-vk-android) (автор **amurcanov**). Протокол и сервер общие; клиентская часть переработана под профили, импорт и удобство повседневного использования. Разработка форка — [SpaceNeuroX/proxy-turn-vk-android](https://github.com/SpaceNeuroX/proxy-turn-vk-android).
+Форк [proxy-turn-vk-android](https://github.com/amurcanov/proxy-turn-vk-android) (автор **amurcanov**). Протокол и сервер общие. Клиентская часть переработана под профили, импорт и удобство повседневного использования. Проект [DesSolo/qwdtt](https://github.com/DesSolo/qwdtt) использует доработки [SpaceNeuroX](https://github.com/SpaceNeuroX/proxy-turn-vk-android) и [makriq-org](https://github.com/makriq-org/qwdtt).

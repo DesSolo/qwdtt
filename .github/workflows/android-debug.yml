@@ -35,8 +35,8 @@ jobs:
         with:
           go-version: '1.26.x'
           cache-dependency-path: |
-            go.sum
-            go_client/go.sum
+            server/go.sum
+            client/go.sum
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
@@ -47,12 +47,12 @@ jobs:
         run: sdkmanager "platforms;android-35" "build-tools;36.0.0" "ndk;28.0.13004108"
 
       - name: Build debug APK
-        run: ./gradlew :app:assembleDebug -PtargetAbis=arm64-v8a --no-daemon
+        run: ./android/gradlew -p android :app:assembleDebug -PtargetAbis=arm64-v8a --no-daemon
 
       - name: Upload debug APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: app-arm64-v8a-debug
-          path: app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          path: android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
           if-no-files-found: error
           retention-days: 14

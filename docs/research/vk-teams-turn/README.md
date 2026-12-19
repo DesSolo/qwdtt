@@ -26,7 +26,7 @@ vchat.startConversation -> join_link + turn_server {urls, username, credential}
 ## Запуск проверки
 
 ```
-python3 -I docs/vk-teams-turn/teams_test.py
+python3 -I docs/research/vk-teams-turn/teams_test.py
 ```
 
 Нужен только Python 3. За запуск: один гость, один звонок, затем TURN Allocate
@@ -146,7 +146,7 @@ User-Agent: обычный десктопный Chrome
 - Настройки туннеля → «Способ»: **VK Teams** (по умолчанию) или «Ссылки VK».
   У тех, кто обновляется, тоже включается VK Teams, даже если был вход в аккаунт.
 - 9..54 потоков; каждые 9 — свои гость и звонок (`SettingsStore.TEAMS_MAX_WORKERS`).
-- Go: `-vk-auth teams -teams-cache <файл>`; `go_client/creds_teams.go`,
+- Go: `-vk-auth teams -teams-cache <файл>`; `client/creds_teams.go`,
   `creds_teams_store.go`.
 - Кэш на диске (`files/teams_creds.json`, 0600): креды берутся снова, пока до
   конца срока больше 30 мин (то есть ~7 ч из 8), и переподключения не создают
@@ -171,5 +171,5 @@ User-Agent: обычный десктопный Chrome
 - Мобильная сеть и белые списки; режим WG; TURN по TCP.
 - Долгая работа и обновление после истечения кредов (~8 ч).
 - Квота аллокаций на один набор кредов.
-- Запуск: `cd go_client && TEAMS_LIVE=1 go test -run TeamsLive -v` — живая
+- Запуск: `cd client && TEAMS_LIVE=1 go test -run TeamsLive -v` — живая
   проверка цепочки без телефона.

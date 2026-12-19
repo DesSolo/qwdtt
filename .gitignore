@@ -9,21 +9,21 @@ local.properties
 *.ap_
 *.dex
 *.class
-app/build/
-app/release/
+/android/app/release/
 
-# ===== Go =====
-go.sum
+# ===== Go binaries =====
+wdtt-server
+wdtt-client
+wg-turn-client
 
 # ===== Native Libraries (compiled) =====
 *.so
 *.dll
 *.dylib
 jniLibs/
-app/src/main/jniLibs/
 
 # ===== Server binary =====
-app/src/main/assets/server
+/android/app/src/main/assets/server
 
 # ===== Keystore / Secrets =====
 *.keystore
@@ -49,9 +49,6 @@ Desktop.ini
 *.tmp
 *.bak
 msg.txt
-*.bat
-wdtt-server
-wg-turn-client
 .kotlin/
 .keys/
 .gradle-home/

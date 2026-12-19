@@ -2,17 +2,16 @@ FROM golang:1.25-bookworm AS builder
 
 WORKDIR /src
 
-COPY go.mod ./
-COPY go.sum ./
-COPY server ./server
+COPY server/go.mod server/go.sum ./
 
 RUN go mod download
+COPY server/ ./
 
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/wdtt-server ./server
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/wdtt-server .
 
 FROM debian:bookworm-slim
 
-LABEL org.opencontainers.image.source="https://github.com/makriq-org/qwdtt" \
+LABEL org.opencontainers.image.source="https://github.com/DesSolo/qwdtt" \
       org.opencontainers.image.description="qWDTT server"
 
 RUN apt-get update \
@@ -20,7 +19,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /out/wdtt-server /usr/local/bin/wdtt-server
-COPY docker/wdtt/entrypoint.sh /entrypoint.sh
+COPY deploy/docker/entrypoint.sh /entrypoint.sh
 
 RUN chmod 0755 /usr/local/bin/wdtt-server /entrypoint.sh \
     && mkdir -p /etc/wdtt

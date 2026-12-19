@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// Тот же вектор, что в go_client/netdiag_test.go.
+// Тот же вектор, что в client/netdiag_test.go.
 const (
 	diagVectorToken = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
 	diagVectorKey   = "0f2aecd3cd0a9fca825b30c36f38e91e2e81e5a8e4abafd8e758c76fb351702e"

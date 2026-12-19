@@ -619,7 +619,7 @@ private fun PasswordFormSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var label by rememberSaveable(existing?.password) { mutableStateOf(existing?.label.orEmpty()) }
     // Сервер хранит и принимает несколько VK-хешей одной строкой через
-    // запятую (см. go_client/group.go ParseHashes) — в форме это список для
+    // запятую (см. client/group.go ParseHashes) — в форме это список для
     // удобного добавления/удаления по одному, при отправке склеивается
     // обратно в CSV-строку, формат на проводе не меняется.
     var hashList by rememberSaveable(existing?.password) {

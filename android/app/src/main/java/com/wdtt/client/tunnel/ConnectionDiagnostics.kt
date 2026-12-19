@@ -6,7 +6,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Проверка соединения через VK (go_client/netdiag.go): Go присылает строки
+ * Проверка соединения через VK (client/netdiag.go): Go присылает строки
  * `DIAG|{json}` — начало прогона, шаги, итог. Здесь они собираются в
  * состояние для экрана диагностики.
  */

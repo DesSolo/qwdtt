@@ -7,7 +7,7 @@
 # снова — он запушит ветку и создаст pull request.
 set -euo pipefail
 
-FORK_REPOSITORY="makriq-org/qwdtt"
+FORK_REPOSITORY="DesSolo/qwdtt"
 FORK_BRANCH="master"
 UPSTREAM_REPOSITORY="SpaceNeuroX/proxy-turn-vk-android"
 UPSTREAM_BRANCH="master"

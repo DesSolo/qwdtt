@@ -3,7 +3,7 @@ project_name: qWDTT
 
 builds:
   - id: server
-    main: ./server
+    dir: server
     binary: wdtt-server
     env: [CGO_ENABLED=0]
     goos: [linux]
@@ -11,7 +11,7 @@ builds:
     flags: [-mod=readonly, -trimpath]
     ldflags: [-s -w]
   - id: client
-    dir: go_client
+    dir: client
     binary: wdtt-client
     env: [CGO_ENABLED=0]
     goos: [linux]
@@ -27,7 +27,7 @@ checksum:
   algorithm: sha256
   split: true
   extra_files:
-    - glob: packaging/wdtt-client.service
+    - glob: deploy/systemd/wdtt-client.service
     - glob: 'release-input/qWDTT_*.apk'
 
 changelog:
@@ -40,5 +40,5 @@ release:
   name_template: 'qWDTT {{ .Tag }}'
   prerelease: auto
   extra_files:
-    - glob: packaging/wdtt-client.service
+    - glob: deploy/systemd/wdtt-client.service
     - glob: 'release-input/qWDTT_*.apk'
