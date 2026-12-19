@@ -31,10 +31,35 @@ checksum:
     - glob: 'release-input/qWDTT_*.apk'
 
 changelog:
-  sort: asc
+  use: git
+  format: >-
+    {{- if filter .Message "^[a-z]+(\\([^)]+\\))?!?: " -}}
+      {{ trimprefix .Message (printf "%s: " (index (split .Message ": ") 0)) }}
+    {{- else -}}
+      {{ .Message }}
+    {{- end -}}
+  groups:
+    - title: Несовместимые изменения
+      regexp: '^[a-z]+(\([^)]+\))?!: '
+      order: 0
+    - title: Новые возможности
+      regexp: '^feat(\([^)]+\))?: '
+      order: 1
+    - title: Исправления
+      regexp: '^fix(\([^)]+\))?: '
+      order: 2
+    - title: Производительность
+      regexp: '^perf(\([^)]+\))?: '
+      order: 3
+    - title: Документация
+      regexp: '^docs(\([^)]+\))?: '
+      order: 4
+    - title: Прочие изменения
+      order: 5
   filters:
     exclude:
-      - "^Merge (branch|pull request)"
+      - '^Merge '
+      - '^(build|chore|ci|refactor|style|test)(\([^)]+\))?: '
 
 release:
   name_template: 'qWDTT {{ .Tag }}'
