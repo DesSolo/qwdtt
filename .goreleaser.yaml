@@ -1,0 +1,44 @@
+version: 2
+project_name: qWDTT
+
+builds:
+  - id: server
+    main: ./server
+    binary: wdtt-server
+    env: [CGO_ENABLED=0]
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-mod=readonly, -trimpath]
+    ldflags: [-s -w]
+  - id: client
+    dir: go_client
+    binary: wdtt-client
+    env: [CGO_ENABLED=0]
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-mod=readonly, -trimpath]
+    ldflags: [-s -w]
+
+archives:
+  - formats: [binary]
+    name_template: '{{ .Binary }}_{{ if .IsSnapshot }}snapshot{{ else }}{{ .Tag }}{{ end }}_{{ .Os }}_{{ .Arch }}'
+
+checksum:
+  algorithm: sha256
+  split: true
+  extra_files:
+    - glob: packaging/wdtt-client.service
+    - glob: 'release-input/qWDTT_*.apk'
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^Merge (branch|pull request)"
+
+release:
+  name_template: 'qWDTT {{ .Tag }}'
+  prerelease: auto
+  extra_files:
+    - glob: packaging/wdtt-client.service
+    - glob: 'release-input/qWDTT_*.apk'

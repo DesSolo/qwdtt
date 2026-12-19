@@ -60,3 +60,4 @@ wg-turn-client
 /dist/
 *.qwdtt
 wg-turn.conf
+/release-input/

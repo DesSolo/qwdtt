@@ -51,6 +51,26 @@ jobs:
           (cd go_client && go test ./...)
           ./gradlew --no-daemon :app:testDebugUnitTest
 
+  linux-snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          fetch-depth: 0
+      - name: Настроить Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go_client/go.mod
+          cache-dependency-path: |
+            go.sum
+            go_client/go.sum
+          cache: true
+
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de
+        with:
+          version: v2.20.6
+          args: release --snapshot --clean
+
   server-container:
     runs-on: ubuntu-latest
     steps:

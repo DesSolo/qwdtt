@@ -1,49 +1,73 @@
-name: Ручной выпуск
-# Ручной выпуск подписанного APK и Linux-бинарников клиента и сервера.
+name: Выпуск qWDTT
 
 on:
+  push:
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       tag:
-        description: Метка выпуска, например v1.6.0
+        description: Метка выпуска, например v1.6.0 или v1.6.0-rc.1
         required: true
         type: string
+      apk_only:
+        description: Добавить подписанный APK к существующему выпуску выбранного тега
+        type: boolean
+        default: false
       notes:
-        description: Краткое описание выпуска
+        description: Вступление к списку изменений
         required: false
         type: string
 
 permissions:
   contents: read
 
-jobs:
-  android:
-    runs-on: ubuntu-latest
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
 
+env:
+  INPUT_TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  version:
+    outputs:
+      android: ${{ steps.signing.outputs.available }}
+    runs-on: ubuntu-latest
     steps:
-      - name: Забрать код
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           fetch-depth: 0
-
-      - name: Проверить метку версии
-        env:
-          INPUT_TAG: ${{ inputs.tag }}
+      - name: Сверить тег с версией Android и выбранным коммитом
         run: |
-          VERSION_NAME="$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n1)"
-          EXPECTED_TAG="v${VERSION_NAME#v}"
-
-          if [ -z "$VERSION_NAME" ]; then
-            echo "Не удалось определить versionName" >&2
+          version=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)
+          if [[ ! "$INPUT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ || "${INPUT_TAG%%-rc.*}" != "v$version" ]]; then
+            echo "Ожидается v$version или v$version-rc.N" >&2
             exit 1
           fi
-
-          if [ "$INPUT_TAG" != "$EXPECTED_TAG" ]; then
-            echo "Метка $INPUT_TAG не совпадает с versionName=$VERSION_NAME" >&2
-            echo "Ожидалась метка $EXPECTED_TAG" >&2
-            exit 1
+          if git show-ref --verify --quiet "refs/tags/$INPUT_TAG"; then
+            test "$(git rev-parse "refs/tags/$INPUT_TAG^{commit}")" = "$(git rev-parse HEAD)"
           fi
 
+      - name: Проверить наличие настроек подписи Android
+        id: signing
+        env:
+          AVAILABLE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_ALIAS != '' && secrets.ANDROID_KEY_PASSWORD != '' }}
+          APK_ONLY: ${{ inputs.apk_only }}
+        run: |
+          echo "available=$AVAILABLE" >> "$GITHUB_OUTPUT"
+          if [[ "$APK_ONLY" == true ]]; then
+            test "$AVAILABLE" = true
+            git show-ref --verify --quiet "refs/tags/$INPUT_TAG"
+          elif [[ "$AVAILABLE" != true ]]; then
+            echo "::notice::Секреты подписи Android недоступны. Выпускаем Linux без APK."
+          fi
+
+  android:
+    needs: version
+    if: needs.version.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
       - name: Настроить Java
         uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9
         with:
@@ -101,8 +125,6 @@ jobs:
           ./gradlew --no-daemon :app:assembleRelease
 
       - name: Подготовить APK
-        env:
-          INPUT_TAG: ${{ inputs.tag }}
         run: |
           mkdir -p dist
 
@@ -118,11 +140,9 @@ jobs:
 
           FINAL_APK="dist/qWDTT_${INPUT_TAG}.apk"
           cp "$APK_PATH" "$FINAL_APK"
-          (cd dist && sha256sum "qWDTT_${INPUT_TAG}.apk" > "qWDTT_${INPUT_TAG}.apk.sha256")
 
       - name: Проверить подпись apk
         env:
-          INPUT_TAG: ${{ inputs.tag }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
@@ -169,10 +189,30 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: android
-          path: dist/
+          path: dist/*.apk
           if-no-files-found: error
 
-  linux:
+  attach-apk:
+    needs: android
+    if: inputs.apk_only
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: android
+      - name: Добавить APK без замены файлов выпуска
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk="qWDTT_${INPUT_TAG}.apk"
+          sha256sum "$apk" | cut -d ' ' -f1 > "$apk.sha256"
+          gh release upload "$INPUT_TAG" "$apk" "$apk.sha256" --repo "$GITHUB_REPOSITORY"
+
+  tests:
+    needs: version
+    if: ${{ !inputs.apk_only }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -185,63 +225,70 @@ jobs:
             go_client/go.sum
           cache: true
 
-      - name: Проверить и собрать Linux
-        env:
-          INPUT_TAG: ${{ inputs.tag }}
+      - name: Проверить сервер и клиент
         run: |
           go test ./...
           (cd go_client && go test ./...)
-          scripts/build-linux.sh "$INPUT_TAG"
-
-      - name: Сохранить артефакты процесса
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: linux
-          path: dist/
-          if-no-files-found: error
 
   release:
-    needs: [android, linux]
+    needs: [version, android, tests]
+    if: >-
+      ${{ !cancelled() && needs.tests.result == 'success' &&
+      (needs.android.result == 'success' ||
+       (needs.version.outputs.android == 'false' && needs.android.result == 'skipped')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          fetch-depth: 0
+      - name: Настроить Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go_client/go.mod
+          cache-dependency-path: |
+            go.sum
+            go_client/go.sum
+          cache: true
+
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
-          path: dist
-          merge-multiple: true
+          name: android
+          path: release-input
+        if: needs.android.result == 'success'
 
-      - name: Проверить полный комплект файлов и SHA-256
-        working-directory: dist
-        env:
-          INPUT_TAG: ${{ inputs.tag }}
-        run: |
-          for file in "qWDTT_${INPUT_TAG}.apk" wdtt-{client,server}_"$INPUT_TAG"_linux_{amd64,arm64} wdtt-client.service; do
-            test -s "$file"
-            sha256sum -c "$file.sha256"
-          done
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de
+        with:
+          version: v2.20.6
+          install-only: true
 
-      - name: Создать выпуск
+      - name: Подготовить выпуск
         env:
-          GH_TOKEN: ${{ github.token }}
-          INPUT_TAG: ${{ inputs.tag }}
           INPUT_NOTES: ${{ inputs.notes }}
         run: |
-          NOTES_FILE="$(mktemp)"
-          if [ -n "$INPUT_NOTES" ]; then
-            printf '%s\n' "$INPUT_NOTES" > "$NOTES_FILE"
-          else
-            {
-              printf 'Ручной выпуск %s.\n' "$INPUT_TAG"
-              printf 'Подписанный APK, клиент и сервер Linux для amd64 и arm64.\n'
-            } > "$NOTES_FILE"
+          if [[ "${{ needs.android.result }}" == success ]]; then
+            test -s "release-input/qWDTT_${INPUT_TAG}.apk"
           fi
+          test -s packaging/wdtt-client.service
+          goreleaser check
+          printf '%s\n' "$INPUT_NOTES" > "$RUNNER_TEMP/header.md"
+          if ! git show-ref --verify --quiet "refs/tags/$INPUT_TAG"; then
+            test "$GITHUB_EVENT_NAME" = workflow_dispatch
+            git tag "$INPUT_TAG" HEAD
+            git push origin "refs/tags/$INPUT_TAG"
+          fi
+          test "$(git rev-parse "refs/tags/$INPUT_TAG^{commit}")" = "$(git rev-parse HEAD)"
 
-          gh release create "$INPUT_TAG" \
-            "dist/qWDTT_${INPUT_TAG}.apk"{,.sha256} \
-            dist/wdtt-{client,server}_"$INPUT_TAG"_linux_{amd64,arm64}{,.sha256} \
-            dist/wdtt-client.service{,.sha256} \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
-            --title "qWDTT $INPUT_TAG" \
-            --notes-file "$NOTES_FILE"
+      - name: Собрать Linux и опубликовать GitHub Release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GORELEASER_CURRENT_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          notes=".github/releases/$INPUT_TAG.md"
+          if [[ -s "$notes" ]]; then
+            cat "$notes" >> "$RUNNER_TEMP/header.md"
+            goreleaser release --clean --release-notes "$RUNNER_TEMP/header.md"
+          else
+            goreleaser release --clean --release-header "$RUNNER_TEMP/header.md"
+          fi

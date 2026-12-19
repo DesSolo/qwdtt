@@ -2,6 +2,7 @@ name: Android debug APK
 
 on:
   push:
+    branches: ['**']
   pull_request:
   workflow_dispatch:
 

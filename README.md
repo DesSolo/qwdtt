@@ -196,7 +196,7 @@ qwdtt://config?name=Дом&peer=1.2.3.4:56000&hashes=хеш1,хеш2&workers=18&
 tag=v1.6.0
 arch=amd64
 client="wdtt-client_${tag}_linux_${arch}"
-sha256sum -c "$client.sha256" &&
+printf '%s  %s\n' "$(cat "$client.sha256")" "$client" | sha256sum -c - &&
   sudo install -m 0755 "$client" /usr/local/bin/wdtt-client
 wdtt-client -profile ./client.qwdtt
 ```
@@ -213,7 +213,7 @@ wdtt-client -profile ./client.qwdtt
 Сначала остановите ручной экземпляр. Для [примера службы](packaging/wdtt-client.service) нужен systemd с поддержкой `LoadCredential`. На клиентской машине выполните
 
 ```bash
-sha256sum -c wdtt-client.service.sha256 &&
+printf '%s  %s\n' "$(cat wdtt-client.service.sha256)" wdtt-client.service | sha256sum -c - &&
   sudo install -m 0644 wdtt-client.service /etc/systemd/system/
 sudo install -D -m 0600 client.qwdtt /etc/wdtt/client.qwdtt
 sudo systemctl daemon-reload
@@ -234,7 +234,7 @@ sudo systemctl status wdtt-client
 
 ```bash
 server=wdtt-server_v1.6.0_linux_amd64
-sha256sum -c "$server.sha256" &&
+printf '%s  %s\n' "$(cat "$server.sha256")" "$server" | sha256sum -c - &&
   sudo install -m 0755 "$server" /usr/local/bin/wdtt-server
 sudo install -D -m 0600 owner-password /etc/wdtt/owner-password
 sudo /usr/local/bin/wdtt-server -password-file /etc/wdtt/owner-password
@@ -275,9 +275,24 @@ export ANDROID_NDK_HOME=/path/to/android-ndk
 
 Одна ABI: `./scripts/build-go-lib.sh arm64-v8a`
 
-Для сборки Linux без Android SDK нужен Go 1.26. Команда `./scripts/build-linux.sh v1.6.0` создаёт в `dist/` клиент и сервер для amd64 и arm64, пример службы и SHA-256 каждого файла.
+### Linux и выпуск
 
-Для ручного выпуска в GitHub Actions используйте [`.github/workflows/manual-release.yml`](.github/workflows/manual-release.yml). Он публикует подписанный APK, Linux-бинарники клиента и сервера, службу systemd и контрольные суммы под выбранной меткой.
+Для локальной сборки без Android SDK нужны Go 1.26 и GoReleaser Community Edition (в CI используется v2.20.6). Из корня репозитория выполните
+
+```bash
+goreleaser check
+goreleaser release --snapshot --clean
+```
+
+Флаг `--clean` очищает `dist/`. Пробная сборка не публикуется. Бинарники находятся в подкаталогах `dist/client_linux_*/` и `dist/server_linux_*/`. Имена файлов в выпуске и локальные пути можно сверить по `dist/artifacts.json`.
+
+Проверки в `master` и pull request включают пробную сборку Linux. [Выпуск qWDTT](.github/workflows/manual-release.yml) запускается при отправке тега или вручную через Actions → «Выпуск qWDTT» → Run workflow.
+
+- Тег `v1.6.0-rc.1` создаёт предварительный выпуск, `v1.6.0` — стабильный. Основная версия должна совпадать с `versionName` в `app/build.gradle.kts`.
+- При ручном запуске выберите ветку и укажите тег. Отсутствующий тег будет создан на выбранном коммите после тестов и проверки подписи APK. Существующий тег должен указывать на этот же коммит. Поле `notes` добавляет вступление к списку изменений.
+- Для подготовленного вручную changelog добавьте файл `.github/releases/<тег>.md` до создания тега. Если файла нет, GoReleaser сформирует список изменений по коммитам.
+- Если секреты подписи Android отсутствуют, публикуется только Linux. Чтобы позже добавить APK, настройте секреты, выберите в ручном запуске тег выпуска, укажите его же в поле `tag` и включите `apk_only`.
+- Gradle собирает подписанный APK. [GoReleaser](.goreleaser.yaml) собирает Linux-клиент и сервер для amd64 и arm64, формирует список изменений и публикует бинарники, APK, службу systemd и отдельные файлы `.sha256`. Каждый такой файл содержит только хеш.
 
 Обновление из `SpaceNeuroX/master` оформляется pull request командой `./scripts/update-upstream.sh`.
 
