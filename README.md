@@ -2,7 +2,7 @@
 
 qWDTT подключается к вашему VPS через WireGuard и TURN-серверы VK. На Android доступны VPN и SOCKS5, на Linux — локальный SOCKS5-прокси.
 
-**Пакет:** `net.qwdtt.client` · **Версия:** 1.6.0
+**Пакет:** `net.qwdtt.client` · **Версия:** 1.7.0
 
 Совместим с сервером и протоколом **WDTT** (оригинал: [amurcanov/proxy-turn-vk-android](https://github.com/amurcanov/proxy-turn-vk-android)). Сервер `wdtt-server`, ссылки `wdtt://`, WRAP/RTP и анонимный VK-auth работают так же — можно поднять VPS оригинальным деплоем и подключиться qWDTT.
 
@@ -193,7 +193,7 @@ qwdtt://config?name=Дом&peer=1.2.3.4:56000&hashes=хеш1,хеш2&workers=18&
 Сохраните одну ссылку `qwdtt://config?…` или `wdtt://…` в файле `client.qwdtt` с правами `0600`. Ссылка содержит пароль. Для запуска от своего пользователя выполните в каталоге загрузки
 
 ```bash
-tag=v1.6.0
+tag=v1.7.0
 arch=amd64
 client="wdtt-client_${tag}_linux_${arch}"
 printf '%s  %s\n' "$(cat "$client.sha256")" "$client" | sha256sum -c - &&
@@ -245,7 +245,7 @@ go -C server build -o ../wdtt-server ./cmd/wdtt-server
 На VPS нужны доступ к `/dev/net/tun`, `iproute2` и для автоматического NAT — `iptables` или `nft`. Подготовьте файл `owner-password` с паролем владельца и правами `0600`. Пример первого запуска на отдельном сервере
 
 ```bash
-server=wdtt-server_v1.6.0_linux_amd64
+server=wdtt-server_v1.7.0_linux_amd64
 printf '%s  %s\n' "$(cat "$server.sha256")" "$server" | sha256sum -c - &&
   sudo install -m 0755 "$server" /usr/local/bin/wdtt-server
 sudo install -D -m 0600 owner-password /etc/wdtt/owner-password
@@ -277,7 +277,7 @@ docker pull ghcr.io/dessolo/qwdtt/wdtt-server:prod
 
 ### Веб-панель администратора
 
-Панель встроена в сервер из текущих исходников. В релизе 1.6.0 её ещё нет.
+Начиная с версии 1.7.0 панель встроена в сервер.
 По умолчанию панель и Admin API выключены. Если HTTPS Admin API уже настроен,
 после обновления откройте корень его адреса.
 
@@ -337,7 +337,7 @@ goreleaser release --snapshot --clean
 
 Проверки в `master` и pull request включают пробную сборку Linux. [Выпуск qWDTT](.github/workflows/manual-release.yml) запускается при отправке тега или вручную через Actions → «Выпуск qWDTT» → Run workflow.
 
-- Тег `v1.6.0-rc.1` создаёт предварительный выпуск, `v1.6.0` — стабильный. Основная версия должна совпадать с `versionName` в `android/app/build.gradle.kts`.
+- Тег `v1.7.0-rc.1` создаёт предварительный выпуск, `v1.7.0` — стабильный. Основная версия должна совпадать с `versionName` в `android/app/build.gradle.kts`.
 - При ручном запуске выберите ветку и укажите тег. Отсутствующий тег будет создан на выбранном коммите после тестов и проверки подписи APK. Существующий тег должен указывать на этот же коммит. Поле `notes` добавляет вступление к списку изменений.
 - Для подготовленного вручную changelog добавьте файл `.github/releases/<тег>.md` до создания тега. Если файла нет, GoReleaser сформирует список изменений по коммитам.
 - Если секреты подписи Android отсутствуют, публикуется только Linux. Чтобы позже добавить APK, настройте секреты, выберите в ручном запуске тег выпуска, укажите его же в поле `tag` и включите `apk_only`.
