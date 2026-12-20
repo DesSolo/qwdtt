@@ -31,6 +31,10 @@ func trackCredentialConnection(password, deviceID string, conn net.Conn) func() 
 	credentialConnections.Unlock()
 	return func() {
 		credentialConnections.Lock()
+		if _, tracked := connections[conn]; !tracked {
+			credentialConnections.Unlock()
+			return
+		}
 		delete(connections, conn)
 		if len(connections) == 0 {
 			delete(credentialConnections.items, ownerID)
@@ -176,6 +180,7 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 		} else if valid {
 			connDeviceID = deviceID
 			authenticatedPassword = password
+			defer trackCredentialConnection(password, deviceID, clientConn)()
 
 			// Сохраняем БД, так как canConnectAndBind мог внести привязку нового устройства
 			saveDB()
@@ -265,6 +270,7 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 			return
 		}
 		saveDB()
+		defer trackCredentialConnection(password, deviceID, clientConn)()
 		dbMutex.Unlock()
 
 		connDeviceID = deviceID
@@ -282,8 +288,6 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 	if authenticatedPassword == "" {
 		return
 	}
-	untrackCredential := trackCredentialConnection(authenticatedPassword, connDeviceID, clientConn)
-	defer untrackCredential()
 
 	if firstStr == "READY" {
 		clientConn.Write([]byte("READY_OK"))

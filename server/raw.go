@@ -408,6 +408,7 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter) 
 			}
 		}
 		assignedIP = dev.RawIP
+		defer trackCredentialConnection(password, deviceID, clientConn)()
 		dbMutex.Unlock()
 
 		if assignedIP == "" {
@@ -451,6 +452,7 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter) 
 		if exists {
 			assignedIP = dev.RawIP
 		}
+		defer trackCredentialConnection(password, deviceID, clientConn)()
 		dbMutex.Unlock()
 
 		if assignedIP == "" {
@@ -458,8 +460,6 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter) 
 			return
 		}
 	}
-	untrackCredential := trackCredentialConnection(password, deviceID, clientConn)
-	defer untrackCredential()
 
 	dlWorker := router.register(assignedIP, clientConn, deviceID)
 	defer router.unregister(assignedIP, dlWorker)

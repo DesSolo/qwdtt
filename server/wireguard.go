@@ -99,13 +99,6 @@ func startUserspaceWG(keys *wgKeys, wgPort int, manageNetwork bool) (*device.Dev
 		return nil, fmt.Errorf("IpcSet: %w", err)
 	}
 
-	for _, d := range db.Devices {
-		pubHex, _ := b64ToHex(d.PubKey)
-		if pubHex != "" {
-			dev.IpcSet(fmt.Sprintf("public_key=%s\nallowed_ip=%s/32\n", pubHex, d.IP))
-		}
-	}
-
 	if err := dev.Up(); err != nil {
 		dev.Close()
 		return nil, fmt.Errorf("device.Up: %w", err)

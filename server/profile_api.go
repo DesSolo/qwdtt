@@ -29,6 +29,9 @@ func unbindDevices(entry *PasswordEntry, targetDeviceID string) {
 		entry.DeviceIDs = nil
 	} else {
 		if entry.DeviceID == targetDeviceID {
+			if len(entry.DeviceIDs) == 0 {
+				removeDeviceFromSystem(targetDeviceID)
+			}
 			entry.DeviceID = ""
 		}
 		newIDs := []string{}

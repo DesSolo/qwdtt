@@ -420,7 +420,11 @@ func reloadDB(wgDev *device.Device) error {
 	}
 
 	// Синхронизируем новые/оставшиеся устройства с WireGuard
-	for _, dev := range db.Devices {
+	for id, dev := range db.Devices {
+		if !persistedPeerAllowed(id, dev) {
+			removePeerFromWG(wgDev, dev)
+			continue
+		}
 		upsertPeerInWG(wgDev, dev)
 	}
 
@@ -1193,11 +1197,20 @@ func expiredPasswordJanitor(ctx context.Context, wgDev *device.Device) {
 	}
 }
 
+func persistedPeerAllowed(id string, dev *ClientDevice) bool {
+	entry := generatedOwnerEntryLocked(dev, id)
+	return entry == nil || (!entry.IsDeactivated && !isPasswordExpired(entry))
+}
+
 func syncPersistedPeersToWG(wgDev *device.Device) {
 	dbMutex.Lock()
 	defer dbMutex.Unlock()
 	count := 0
-	for _, dev := range db.Devices {
+	for id, dev := range db.Devices {
+		if !persistedPeerAllowed(id, dev) {
+			removePeerFromWG(wgDev, dev)
+			continue
+		}
 		upsertPeerInWG(wgDev, dev)
 		count++
 	}
