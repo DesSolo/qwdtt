@@ -54,10 +54,15 @@ jobs:
           AVAILABLE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_ALIAS != '' && secrets.ANDROID_KEY_PASSWORD != '' }}
           APK_ONLY: ${{ inputs.apk_only }}
         run: |
+          if [[ -s ".github/releases/$INPUT_TAG.apk.sha256" ]]; then
+            AVAILABLE=false
+          fi
           echo "available=$AVAILABLE" >> "$GITHUB_OUTPUT"
           if [[ "$APK_ONLY" == true ]]; then
             test "$AVAILABLE" = true
             git show-ref --verify --quiet "refs/tags/$INPUT_TAG"
+          elif [[ -s ".github/releases/$INPUT_TAG.apk.sha256" ]]; then
+            echo "::notice::Используем локально подписанный APK Lino."
           elif [[ "$AVAILABLE" != true ]]; then
             echo "::notice::Секреты подписи Android недоступны. Выпускаем Linux без APK."
           fi
@@ -257,6 +262,17 @@ jobs:
           name: android
           path: release-input
         if: needs.android.result == 'success'
+
+      - name: Проверить локально подписанный APK Lino
+        run: |
+          manifest=".github/releases/$INPUT_TAG.apk.sha256"
+          if [[ -s "$manifest" ]]; then
+            mkdir -p release-input
+            apk="Lino-${INPUT_TAG#v}-universal.apk"
+            git fetch --no-tags origin "refs/heads/release-apk/$INPUT_TAG"
+            git show "FETCH_HEAD:$apk" > "release-input/$apk"
+            (cd release-input && sha256sum --check --strict "../$manifest")
+          fi
 
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de
         with:

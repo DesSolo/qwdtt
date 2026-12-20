@@ -29,7 +29,7 @@ checksum:
   split: true
   extra_files:
     - glob: deploy/systemd/wdtt-client.service
-    - glob: 'release-input/qWDTT_*.apk'
+    - glob: 'release-input/*.apk'
 
 changelog:
   use: git
@@ -67,4 +67,4 @@ release:
   prerelease: auto
   extra_files:
     - glob: deploy/systemd/wdtt-client.service
-    - glob: 'release-input/qWDTT_*.apk'
+    - glob: 'release-input/*.apk'
