@@ -41,16 +41,18 @@ type ClientDevice struct {
 }
 
 type PasswordEntry struct {
-	Label         string   `json:"label,omitempty"` // понятное имя в боте
-	DeviceID      string   `json:"device_id"`       // Для обратной совместимости, если нужно
-	DeviceIDs     []string `json:"device_ids"`      // Список привязанных deviceID
-	MaxDevices    int      `json:"max_devices"`     // Максимальное кол-во устройств (0 или 1 = 1 устройство)
-	ExpiresAt     int64    `json:"expires_at"`      // unix timestamp
-	DownBytes     int64    `json:"down_bytes"`      // скачано клиентом
-	UpBytes       int64    `json:"up_bytes"`        // отдано клиентом
-	VkHash        string   `json:"vk_hash,omitempty"`
-	Ports         string   `json:"ports,omitempty"` // "dtls,wg,tun"
-	IsDeactivated bool     `json:"is_deactivated,omitempty"`
+	LastActivity   int64    `json:"last_activity,omitempty"`
+	downBps, upBps float64  // Байт/с за последний интервал, не сохраняются при перезапуске.
+	Label          string   `json:"label,omitempty"` // понятное имя в боте
+	DeviceID       string   `json:"device_id"`       // Для обратной совместимости, если нужно
+	DeviceIDs      []string `json:"device_ids"`      // Список привязанных deviceID
+	MaxDevices     int      `json:"max_devices"`     // Максимальное кол-во устройств (0 или 1 = 1 устройство)
+	ExpiresAt      int64    `json:"expires_at"`      // unix timestamp
+	DownBytes      int64    `json:"down_bytes"`      // скачано клиентом
+	UpBytes        int64    `json:"up_bytes"`        // отдано клиентом
+	VkHash         string   `json:"vk_hash,omitempty"`
+	Ports          string   `json:"ports,omitempty"` // "dtls,wg,tun"
+	IsDeactivated  bool     `json:"is_deactivated,omitempty"`
 }
 
 func passwordEntryHasDevice(entry *PasswordEntry, deviceID string) bool {

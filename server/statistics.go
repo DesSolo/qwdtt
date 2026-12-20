@@ -74,7 +74,7 @@ func addRawDownlinkBytes(deviceID string, n int64) {
 // flushRawDeviceTraffic переносит накопленные с прошлого вызова байты в
 // db.Devices/db.Passwords (вызывающий должен держать dbMutex — см. вызов в
 // statsLoop, тот же паттерн, что updateTrafficFromWG под тем же локом).
-func flushRawDeviceTrafficLocked() {
+func flushRawDeviceTrafficLocked(now time.Time) {
 	rawDeviceTrafficMu.Lock()
 	if len(rawDeviceTraffic) == 0 {
 		rawDeviceTrafficMu.Unlock()
@@ -92,6 +92,7 @@ func flushRawDeviceTrafficLocked() {
 			dev.UpBytes += c.up
 			dev.DownBytes += c.down
 			if entry := generatedOwnerEntryLocked(dev, deviceID); entry != nil {
+				entry.LastActivity = now.Unix()
 				entry.UpBytes += c.up
 				entry.DownBytes += c.down
 			}
@@ -99,18 +100,28 @@ func flushRawDeviceTrafficLocked() {
 	}
 }
 
-func updateTrafficFromWG() {
-	if globalWgDev == nil {
+// Один интервал для обоих режимов, независимо от числа открытых панелей.
+func sampleTrafficLocked(ipcOut string, previous, now time.Time) {
+	seconds := now.Sub(previous).Seconds()
+	if seconds <= 0 {
 		return
 	}
-	ipcOut, err := globalWgDev.IpcGet()
-	if err != nil {
-		return
+	type totals struct{ down, up int64 }
+	before := make(map[*PasswordEntry]totals, len(db.Passwords))
+	for _, entry := range db.Passwords {
+		if entry != nil {
+			before[entry] = totals{entry.DownBytes, entry.UpBytes}
+		}
 	}
+	updateTrafficFromWGLocked(ipcOut, now)
+	flushRawDeviceTrafficLocked(now)
+	for entry, old := range before {
+		entry.downBps = float64(entry.DownBytes-old.down) / seconds
+		entry.upBps = float64(entry.UpBytes-old.up) / seconds
+	}
+}
 
-	dbMutex.Lock()
-	defer dbMutex.Unlock()
-
+func updateTrafficFromWGLocked(ipcOut string, now time.Time) {
 	var currentPub string
 	var rx, tx int64
 
@@ -149,6 +160,7 @@ func updateTrafficFromWG() {
 		dev := db.Devices[targetDevID]
 		entry := generatedOwnerEntryLocked(dev, targetDevID)
 		if entry != nil {
+			entry.LastActivity = now.Unix()
 			entry.UpBytes += deltaRx
 			entry.DownBytes += deltaTx
 		}
@@ -177,7 +189,8 @@ func updateTrafficFromWG() {
 func statsLoop(ctx context.Context, configDir string) {
 	serverStartTime = time.Now()
 	statsFile := filepath.Join(configDir, "server.log")
-	ticker := time.NewTicker(10 * time.Second)
+	previous := serverStartTime
+	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 
 	saveTicks := 0
@@ -187,7 +200,27 @@ func statsLoop(ctx context.Context, configDir string) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			updateTrafficFromWG()
+			var ipcOut string
+			if globalWgDev != nil {
+				ipcOut, _ = globalWgDev.IpcGet()
+			}
+			dbMutex.Lock()
+			now := time.Now()
+			sampleTrafficLocked(ipcOut, previous, now)
+			previous = now
+			numPasswords := len(db.Passwords)
+			numDevices := len(db.Devices)
+			saveTicks++
+			if saveTicks == 12 {
+				saveTicks = 0
+				saveDB()
+			}
+			dbMutex.Unlock()
+			// Сохраняем прежний интервал журналирования в 10 секунд.
+			if saveTicks%2 != 0 {
+				continue
+			}
+
 			fromC := atomic.LoadInt64(&totalBytesFromClient)
 			toC := atomic.LoadInt64(&totalBytesToClient)
 			active := atomic.LoadInt32(&activeConns)
@@ -199,18 +232,6 @@ func statsLoop(ctx context.Context, configDir string) {
 				float64(fromC)/1024/1024,
 				float64(toC)/1024/1024,
 			)
-
-			// Пишем server.log и периодически сохраняем БД на диск
-			dbMutex.Lock()
-			flushRawDeviceTrafficLocked()
-			numPasswords := len(db.Passwords)
-			numDevices := len(db.Devices)
-			saveTicks++
-			if saveTicks >= 6 { // 6 * 10 секунд = 60 секунд
-				saveTicks = 0
-				saveDB()
-			}
-			dbMutex.Unlock()
 
 			uptimeStr := formatUptime(uptime)
 			downGB := float64(toC) / (1024 * 1024 * 1024)

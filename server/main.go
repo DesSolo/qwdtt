@@ -26,7 +26,7 @@ func main() {
 	listen := flag.String("listen", "0.0.0.0:56000", "DTLS адрес")
 	listenDirect := flag.String("listen-direct", "", "адрес для клиентов без DTLS (RTP-obfs AEAD напрямую); пусто = выключено")
 	listenRaw := flag.String("listen-raw", "", "адрес для raw-IP клиентов без WireGuard (свой TUN/NAT); пусто = выключено")
-	adminListen := flag.String("admin-listen", "", "HTTPS адрес admin API; пусто = выключено")
+	adminListen := flag.String("admin-listen", "", "HTTPS адрес панели и Admin API; пусто = выключено")
 	adminTokenFile := flag.String("admin-token-file", "", "файл токена admin API")
 	adminCert := flag.String("admin-cert", "", "TLS сертификат admin API")
 	adminKey := flag.String("admin-key", "", "TLS ключ admin API")
@@ -77,7 +77,7 @@ func main() {
 			} else {
 				cancel()
 				dbMutex.Lock()
-				flushRawDeviceTrafficLocked()
+				flushRawDeviceTrafficLocked(time.Now())
 				saveDB()
 				dbMutex.Unlock()
 				time.Sleep(2 * time.Second)
@@ -164,8 +164,7 @@ func main() {
 		}
 		setAdminAPIToken(strings.TrimSpace(string(tokenBytes)))
 		go func() {
-			mux := http.NewServeMux()
-			registerAdminAPIRoutes(mux)
+			mux := adminHandler()
 			server := &http.Server{
 				Addr:              *adminListen,
 				Handler:           http.MaxBytesHandler(mux, 64<<10),

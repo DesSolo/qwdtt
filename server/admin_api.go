@@ -103,6 +103,9 @@ func setAdminCORSHeaders(w http.ResponseWriter, methods string) {
 }
 
 type adminPasswordView struct {
+	LastActivity  int64    `json:"last_activity"`
+	DownBps       float64  `json:"down_bytes_per_second"`
+	UpBps         float64  `json:"up_bytes_per_second"`
 	Password      string   `json:"password"`
 	Label         string   `json:"label"`
 	VkHash        string   `json:"vk_hash"`
@@ -141,12 +144,15 @@ func toAdminPasswordView(pass string, entry *PasswordEntry) adminPasswordView {
 	activeDevicesMu.Unlock()
 
 	return adminPasswordView{
+		LastActivity:  entry.LastActivity,
+		DownBps:       entry.downBps,
+		UpBps:         entry.upBps,
 		Password:      pass,
 		Label:         entry.Label,
 		VkHash:        entry.VkHash,
 		Ports:         entry.Ports,
 		MaxDevices:    maxDevs,
-		DeviceIDs:     deviceIDs,
+		DeviceIDs:     append([]string(nil), deviceIDs...),
 		ExpiresAt:     entry.ExpiresAt,
 		IsDeactivated: entry.IsDeactivated,
 		DownBytes:     entry.DownBytes,
@@ -171,8 +177,8 @@ func handleAdminListPasswords(w http.ResponseWriter, r *http.Request) {
 	}
 
 	dbMutex.Lock()
-	if globalWgDev != nil {
-		cleanupExpiredPasswordsLocked(globalWgDev)
+	if cleanupExpiredPasswordsLocked(globalWgDev) > 0 {
+		saveDB()
 	}
 	views := make([]adminPasswordView, 0, len(db.Passwords))
 	for pass, entry := range db.Passwords {
@@ -181,10 +187,9 @@ func handleAdminListPasswords(w http.ResponseWriter, r *http.Request) {
 		}
 		views = append(views, toAdminPasswordView(pass, entry))
 	}
-	saveDB()
 	dbMutex.Unlock()
 
-	writeAdminJSON(w, http.StatusOK, map[string]interface{}{"passwords": views})
+	writeAdminJSON(w, http.StatusOK, map[string]interface{}{"passwords": views, "limit": maxGeneratedPasswords})
 }
 
 // POST /admin/passwords — создать новый пароль
@@ -270,7 +275,10 @@ func handleAdminCreatePassword(w http.ResponseWriter, r *http.Request) {
 		Ports:      ports,
 	}
 	db.Passwords[newPass] = entry
-	saveDB()
+	if !saveAdminChanges(w) {
+		dbMutex.Unlock()
+		return
+	}
 	view := toAdminPasswordView(newPass, entry)
 	dbMutex.Unlock()
 
@@ -340,7 +348,10 @@ func handleAdminUpdatePassword(w http.ResponseWriter, r *http.Request) {
 		entry.ExpiresAt = time.Now().Add(time.Duration(parsed) * 24 * time.Hour).Unix()
 	}
 
-	saveDB()
+	if !saveAdminChanges(w) {
+		dbMutex.Unlock()
+		return
+	}
 	view := toAdminPasswordView(pass, entry)
 	dbMutex.Unlock()
 
@@ -380,7 +391,10 @@ func handleAdminDeactivatePassword(w http.ResponseWriter, r *http.Request) {
 	disconnectCredentialConnections(pass)
 	serverWrapKeys.RemovePassword(pass)
 	disconnectPasswordDevicesLocked(entry)
-	saveDB()
+	if !saveAdminChanges(w) {
+		dbMutex.Unlock()
+		return
+	}
 	view := toAdminPasswordView(pass, entry)
 	dbMutex.Unlock()
 
@@ -422,7 +436,10 @@ func handleAdminActivatePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entry.IsDeactivated = false
-	saveDB()
+	if !saveAdminChanges(w) {
+		dbMutex.Unlock()
+		return
+	}
 	view := toAdminPasswordView(pass, entry)
 	dbMutex.Unlock()
 
@@ -475,7 +492,10 @@ func handleAdminDeletePassword(w http.ResponseWriter, r *http.Request) {
 	delete(db.Passwords, pass)
 	disconnectCredentialConnections(pass)
 	serverWrapKeys.RemovePassword(pass)
-	saveDB()
+	if !saveAdminChanges(w) {
+		dbMutex.Unlock()
+		return
+	}
 	dbMutex.Unlock()
 
 	writeAdminJSON(w, http.StatusOK, map[string]bool{"success": true})
@@ -543,7 +563,10 @@ func handleAdminUnbindDevice(w http.ResponseWriter, r *http.Request) {
 	}
 	disconnectCredentialDeviceConnections(pass, deviceID)
 	unbindDevices(entry, deviceID)
-	saveDB()
+	if !saveAdminChanges(w) {
+		dbMutex.Unlock()
+		return
+	}
 	view := toAdminPasswordView(pass, entry)
 	dbMutex.Unlock()
 
@@ -569,4 +592,12 @@ func registerAdminAPIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/admin/passwords/delete", handleAdminDeletePassword)
 	mux.HandleFunc("/admin/passwords/update", handleAdminUpdatePassword)
 	mux.HandleFunc("/admin/passwords/unbind-device", handleAdminUnbindDevice)
+}
+
+func saveAdminChanges(w http.ResponseWriter) bool {
+	if err := saveDB(); err != nil {
+		writeAdminError(w, http.StatusInternalServerError, "persistence failed")
+		return false
+	}
+	return true
 }

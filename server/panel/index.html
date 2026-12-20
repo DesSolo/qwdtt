@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>qWDTT · Доступы</title>
+<link rel="stylesheet" href="/panel.css">
+<script defer src="/panel.js"></script>
+<header><strong>qWDTT</strong> Управление сервером <button id="logout" hidden>Выйти</button></header>
+<main>
+<form id="login" class="card">
+<h1>Вход в панель</h1>
+<label>Токен администратора<input id="token" type="password" autocomplete="off" required></label>
+<button class="primary">Войти</button>
+</form>
+<p id="error" role="alert"></p>
+<section id="dashboard" hidden>
+<div class="row"><h1>Доступы <small id="count"></small></h1><button id="refresh">Обновить</button><button class="primary" id="create">Создать доступ</button></div>
+<p id="sync"></p>
+<p id="limit" hidden>Лимит исчерпан. Для нового доступа удалите ненужную запись. Блокировка сохраняет место за клиентом.</p>
+<div id="list"></div>
+</section>
+</main>
+<dialog id="modal">
+<form id="edit">
+<h2 id="title"></h2>
+<div id="fields"></div>
+<p id="warning" role="alert"></p>
+<div class="row"><button id="cancel" type="button">Отмена</button><button id="submit" class="primary">Сохранить</button></div>
+</form>
+</dialog>
+</html>
