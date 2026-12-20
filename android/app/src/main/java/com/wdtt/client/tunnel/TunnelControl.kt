@@ -2,7 +2,6 @@ package com.wdtt.client
 
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 
 object TunnelControl {
 
@@ -12,14 +11,17 @@ object TunnelControl {
     }
 
     fun startFromSavedSettings(context: Context) {
+        if (TunnelManager.isActiveSession()) return
+        TunnelManager.beginConnecting()
         val appContext = context.applicationContext
         val startIntent = Intent(appContext, TunnelService::class.java).apply {
             action = "START_SAVED"
         }
-        if (Build.VERSION.SDK_INT >= 26) {
+        try {
             appContext.startForegroundService(startIntent)
-        } else {
-            appContext.startService(startIntent)
+        } catch (_: IllegalStateException) {
+            TunnelManager.cancelConnectingIfNeeded()
+            TunnelManager.lastFatalError.value = "Откройте Lino и повторите подключение"
         }
     }
 }

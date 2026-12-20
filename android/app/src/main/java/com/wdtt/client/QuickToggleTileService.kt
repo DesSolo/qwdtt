@@ -25,7 +25,7 @@ class QuickToggleTileService : TileService() {
     override fun onClick() {
         super.onClick()
         runCatching {
-            if (TunnelManager.running.value || TunnelManager.isConnecting.value) {
+            if (TunnelManager.isActiveSession()) {
                 TunnelControl.stop(applicationContext)
                 updateTile(false)
                 return
@@ -50,7 +50,7 @@ class QuickToggleTileService : TileService() {
                         } else {
                             Toast.makeText(
                                 this@QuickToggleTileService,
-                                "Разрешите qWDTT создать VPN-подключение",
+                                "Разрешите Lino создать VPN-подключение",
                                 Toast.LENGTH_LONG,
                             ).show()
                             openVpnPermissionActivity()
@@ -66,7 +66,7 @@ class QuickToggleTileService : TileService() {
     }
 
     private fun updateTileState() {
-        if (TunnelManager.isConnecting.value || TunnelManager.isReconnecting.value) {
+        if (TunnelManager.isActiveSession() && TunnelManager.connectedSinceMs.value == 0L) {
             updateTileConnecting()
         } else {
             updateTile(TunnelManager.running.value)
@@ -75,8 +75,8 @@ class QuickToggleTileService : TileService() {
 
     private fun updateTileConnecting() {
         val tile = qsTile ?: return
-        tile.state = Tile.STATE_UNAVAILABLE
-        tile.label = "qWDTT"
+        tile.state = Tile.STATE_INACTIVE
+        tile.label = "Lino"
         if (Build.VERSION.SDK_INT >= 29) {
             tile.subtitle = "Подключение…"
         }
@@ -87,13 +87,13 @@ class QuickToggleTileService : TileService() {
         val tile = qsTile ?: return
         if (running) {
             tile.state = Tile.STATE_ACTIVE
-            tile.label = "qWDTT: Вкл"
+            tile.label = "Lino: Вкл"
             if (Build.VERSION.SDK_INT >= 29) {
                 tile.subtitle = "Активен"
             }
         } else {
             tile.state = Tile.STATE_INACTIVE
-            tile.label = "qWDTT: Выкл"
+            tile.label = "Lino: Выкл"
             if (Build.VERSION.SDK_INT >= 29) {
                 tile.subtitle = "Отключен"
             }
@@ -117,7 +117,8 @@ class QuickToggleTileService : TileService() {
                 )
                 startActivityAndCollapse(pendingIntent)
             } else {
-                @Suppress("DEPRECATION")
+                // The PendingIntent overload is only available from Android 14.
+                @Suppress("DEPRECATION", "StartActivityAndCollapseDeprecated")
                 startActivityAndCollapse(intent)
             }
         }.onFailure { e ->

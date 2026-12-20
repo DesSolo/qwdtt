@@ -324,10 +324,6 @@ fun LogLine(entry: LogEntry) {
         finishedListener = { trigger = 0 }
     )
 
-    val showDnsSettingsAction = entry.key == "go_dns_tip" ||
-        entry.key == "err_vk_dns" ||
-        entry.key == "go_dns_precheck_fail"
-
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -370,19 +366,6 @@ fun LogLine(entry: LogEntry) {
                 modifier = Modifier.weight(1f)
             )
         }
-
-        if (showDnsSettingsAction) {
-            TextButton(
-                onClick = { TunnelManager.requestOpenAppSettings() },
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
-            ) {
-                Text(
-                    "Открыть ⚙️ → Сеть",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
     }
 }
 
@@ -409,14 +392,14 @@ private fun exportFullLog(context: android.content.Context, uiLogText: String) {
 
             val output = buildString {
                 appendLine("=== Информация о среде ===")
-                appendLine("Приложение: qWDTT ${com.wdtt.client.BuildConfig.VERSION_NAME} (build ${com.wdtt.client.BuildConfig.VERSION_CODE})")
+                appendLine("Приложение: Lino ${com.wdtt.client.BuildConfig.VERSION_NAME} (build ${com.wdtt.client.BuildConfig.VERSION_CODE})")
                 appendLine("Устройство: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} (${android.os.Build.DEVICE})")
                 appendLine("Android: ${android.os.Build.VERSION.RELEASE} (SDK ${android.os.Build.VERSION.SDK_INT})")
                 appendLine()
                 appendLine("=== Текущее подключение ===")
                 appendLine(TunnelManager.connectionDiagnosticsSummary())
                 appendLine()
-                appendLine("=== UI-лог qWDTT ===")
+                appendLine("=== UI-лог Lino ===")
                 appendLine(uiLogText)
                 appendLine()
                 appendLine("=== logcat ===")

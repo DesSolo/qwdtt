@@ -208,6 +208,7 @@ class ProfilesStore(context: Context) {
             val parsed = SubscriptionImport.fetch(trimmedUrl).getOrThrow()
             val groupName = parsed.subscriptionName?.trim()?.takeIf { it.isNotEmpty() }
                 ?: return@withContext Result.failure(IllegalArgumentException("В подписке не указано название"))
+            require(findGroupByName(groupName) == null) { "Подписка уже добавлена" }
             importProfilesToGroup(groupName, parsed.profiles, fromSubscription = true)
             val groupId = findGroupByName(groupName)?.id ?: ""
             val id = UUID.randomUUID().toString()
@@ -236,7 +237,8 @@ class ProfilesStore(context: Context) {
 
         try {
             val parsed = SubscriptionImport.fetch(sub.url).getOrThrow()
-            val groupName = parsed.subscriptionName?.trim()?.takeIf { it.isNotEmpty() } ?: sub.name
+            // A feed must never replace a different subscription just by changing its title.
+            val groupName = sub.name
             importProfilesToGroup(groupName, parsed.profiles, fromSubscription = true)
             val groupId = findGroupByName(groupName)?.id ?: sub.groupId
             saveSubscription(
@@ -392,7 +394,7 @@ class ProfilesStore(context: Context) {
         val currentId = settings.currentProfileId.first()
         toDelete.forEach { deleteProfile(it.id) }
         if (toDelete.any { it.id == currentId }) {
-            settings.saveCurrentProfile("", "")
+            settings.selectProfile(null)
         }
     }
 
@@ -479,24 +481,5 @@ class ProfilesStore(context: Context) {
                 prefs[stringPreferencesKey("profiles_ids")] = newOrderForSubset.joinToString(",")
             }
         }
-    }
-
-    // Apply profile: save to SettingsStore
-    suspend fun applyProfile(context: Context, id: String) {
-        val p = getProfileOnce(id) ?: return
-        // save to settings
-        val finalHashes = if (p.useGlobalHashes) {
-            val global = settings.globalVkHashes.first()
-            global.ifEmpty { p.vkHashes }
-        } else {
-            p.vkHashes
-        }
-        val manualPorts = settings.manualPortsEnabled.first()
-        val serverDtlsPort = if (manualPorts) settings.serverDtlsPort.first() else 56000
-        val peerWithPort = PeerAddress.ensurePort(p.peer, serverDtlsPort)
-        settings.save(peerWithPort, finalHashes, "", p.workersPerHash, "udp", p.listenPort)
-        settings.saveConnectionPassword(p.password)
-        settings.saveDiagKey(p.diagKey)
-        settings.saveCurrentProfile(p.id, p.name)
     }
 }

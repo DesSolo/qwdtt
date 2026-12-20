@@ -23,23 +23,26 @@ object SubscriptionImport {
     suspend fun fetch(url: String): Result<ParsedRemoteSubscription> = withContext(Dispatchers.IO) {
         try {
             val trimmed = url.trim()
-            if (!trimmed.startsWith("http://", ignoreCase = true) && !trimmed.startsWith("https://", ignoreCase = true)) {
-                return@withContext Result.failure(IllegalArgumentException("Адрес подписки должен начинаться с http:// или https://"))
+            if (!trimmed.startsWith("https://", ignoreCase = true)) {
+                return@withContext Result.failure(IllegalArgumentException("Адрес подписки должен начинаться с https://"))
             }
             val conn = (URL(trimmed).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 20_000
                 readTimeout = 20_000
                 requestMethod = "GET"
                 setRequestProperty("Accept", "application/json, text/plain, */*")
-                setRequestProperty("User-Agent", "qWDTT-Subscription/1.0")
+                setRequestProperty("User-Agent", "Lino-Subscription/1.0")
             }
             val code = conn.responseCode
             if (code !in 200..299) {
                 conn.disconnect()
                 return@withContext Result.failure(IllegalStateException("HTTP $code"))
             }
-            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            conn.disconnect()
+            val body = try {
+                conn.inputStream.use { it.readProfileText() }
+            } finally {
+                conn.disconnect()
+            }
             val parsed = parsePayload(body)
                 ?: return@withContext Result.failure(IllegalArgumentException("Неверный формат подписки"))
             if (parsed.profiles.isEmpty()) {
@@ -56,16 +59,16 @@ object SubscriptionImport {
         if (trimmed.isEmpty()) return null
 
         var jsonStr = trimmed
-        if (!trimmed.startsWith("[") && !trimmed.startsWith("{") && !trimmed.startsWith("qwdtt:")) {
+        if (!trimmed.startsWith("[") && !trimmed.startsWith("{") && !trimmed.startsWith("qwdtt:") && !trimmed.startsWith("wdtt:")) {
             try {
-                val decoded = android.util.Base64.decode(trimmed, android.util.Base64.DEFAULT)
+                val decoded = java.util.Base64.getMimeDecoder().decode(trimmed)
                 jsonStr = String(decoded, Charsets.UTF_8).trim()
             } catch (_: Exception) {
             }
         }
 
-        if (jsonStr.startsWith("qwdtt://config") || jsonStr.startsWith("qwdtt:config")) {
-            val single = parseQwdttUri(jsonStr) ?: return null
+        if (jsonStr.startsWith("qwdtt:") || jsonStr.startsWith("wdtt:")) {
+            val single = ProfileLink.parse(jsonStr) ?: return null
             return ParsedRemoteSubscription(profiles = listOf(single), subscriptionName = single.name)
         }
 
@@ -87,8 +90,11 @@ object SubscriptionImport {
                 version = root.optInt("version", 0)
 
                 val array = root.optJSONArray("profiles") ?: root.optJSONArray("servers")
-                if (array != null) {
-                    val profiles = parseProfileArray(array, suggestedName)
+                if (array == null) {
+                    val single = parseProfileObject(root) ?: return null
+                    return ParsedRemoteSubscription(listOf(single), single.name)
+                } else {
+                    val profiles = parseProfileArray(array)
                     if (profiles.isNotEmpty()) {
                         return ParsedRemoteSubscription(
                             profiles = profiles,
@@ -113,7 +119,7 @@ object SubscriptionImport {
                     val gName = first?.optString("groupName", "") ?: ""
                     if (gName.isNotBlank()) suggestedName = gName
                 }
-                val profiles = parseProfileArray(array, suggestedName)
+                val profiles = parseProfileArray(array)
                 if (profiles.isNotEmpty()) {
                     return ParsedRemoteSubscription(
                         profiles = profiles,
@@ -132,7 +138,7 @@ object SubscriptionImport {
         return null
     }
 
-    private fun parseProfileArray(array: JSONArray, fallbackGroupName: String?): List<ConnectionProfile> {
+    private fun parseProfileArray(array: JSONArray): List<ConnectionProfile> {
         val list = mutableListOf<ConnectionProfile>()
         for (i in 0 until array.length()) {
             val jsonObj = array.optJSONObject(i) ?: continue
@@ -142,7 +148,7 @@ object SubscriptionImport {
     }
 
     private fun parseProfileObject(jsonObj: JSONObject): ConnectionProfile? {
-        val name = jsonObj.optString("name", "Imported")
+        val name = jsonObj.optString("name", "")
         val peer = jsonObj.optString("peer", "")
         if (peer.isBlank()) return null
         val hashes = jsonObj.optString("hashes", jsonObj.optString("vkHashes", ""))
@@ -162,31 +168,18 @@ object SubscriptionImport {
             groupId = "",
             useGlobalHashes = hashes.isBlank(),
             diagKey = jsonObj.optString("diagKey", jsonObj.optString("dk", "")).trim()
-        )
+        ).validated()
     }
+}
 
-    private fun parseQwdttUri(trimmed: String): ConnectionProfile? {
-        return try {
-            val uri = android.net.Uri.parse(trimmed.replace("qwdtt:config", "qwdtt://config"))
-            val name = uri.getQueryParameter("name") ?: "QR Профиль"
-            val peer = uri.getQueryParameter("peer") ?: return null
-            val hashes = uri.getQueryParameter("hashes") ?: ""
-            val workers = uri.getQueryParameter("workers")?.toIntOrNull() ?: 9
-            val port = uri.getQueryParameter("port")?.toIntOrNull() ?: 9000
-            val pass = uri.getQueryParameter("pass") ?: uri.getQueryParameter("password") ?: ""
-            ConnectionProfile(
-                id = UUID.randomUUID().toString(),
-                name = name,
-                peer = peer,
-                vkHashes = hashes,
-                workersPerHash = workers,
-                listenPort = port,
-                password = pass,
-                useGlobalHashes = hashes.isBlank(),
-                diagKey = uri.getQueryParameter("dk").orEmpty().trim()
-            )
-        } catch (_: Exception) {
-            null
-        }
+internal fun java.io.InputStream.readProfileText(): String {
+    val result = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    while (true) {
+        val n = read(buffer)
+        if (n < 0) break
+        require(result.size() + n <= 1024 * 1024)
+        result.write(buffer, 0, n)
     }
+    return result.toString("UTF-8").removePrefix("\uFEFF")
 }

@@ -17,16 +17,14 @@ import kotlinx.coroutines.withContext
 class TunnelWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        for (appWidgetId in appWidgetIds) {
-            updateAppWidget(context, appWidgetManager, appWidgetId)
-        }
+        updateWidgetState(context, TunnelManager.isActiveSession(), TunnelManager.stats.value)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
 
         if (intent.action == ACTION_TOGGLE) {
-            if (TunnelManager.running.value) {
+            if (TunnelManager.isActiveSession()) {
                 TunnelControl.stop(context)
             } else {
                 val needsVpnPermission = runCatching { VpnService.prepare(context) != null }
@@ -41,7 +39,7 @@ class TunnelWidgetProvider : AppWidgetProvider() {
                         if (mode != SettingsStore.CONNECTION_MODE_SOCKS) {
                             Toast.makeText(
                                 context.applicationContext,
-                                "Разрешите qWDTT создать VPN-подключение",
+                                "Разрешите Lino создать VPN-подключение",
                                 Toast.LENGTH_LONG,
                             ).show()
                             openVpnPermissionActivity(context)
@@ -55,7 +53,7 @@ class TunnelWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
-        const val ACTION_TOGGLE = "net.qwdtt.client.ACTION_TOGGLE"
+        const val ACTION_TOGGLE = "${BuildConfig.APPLICATION_ID}.ACTION_TOGGLE"
 
         fun updateWidgetState(context: Context, running: Boolean, statsText: String?) {
             val appWidgetManager = AppWidgetManager.getInstance(context)
@@ -66,15 +64,20 @@ class TunnelWidgetProvider : AppWidgetProvider() {
                 val views = RemoteViews(context.packageName, R.layout.tunnel_widget)
                 
                 // Update status dot and title
-                if (running) {
+                if (TunnelManager.isActiveSession() && TunnelManager.connectedSinceMs.value == 0L) {
+                    views.setImageViewResource(R.id.widget_status_dot, R.drawable.widget_dot_gray)
+                    views.setTextViewText(R.id.widget_status_title, "Lino: Подключение…")
+                    views.setTextViewText(R.id.widget_stats_text, "Нажмите для отмены")
+                    views.setImageViewResource(R.id.widget_toggle_button, android.R.drawable.ic_media_pause)
+                } else if (running) {
                     views.setImageViewResource(R.id.widget_status_dot, R.drawable.widget_dot_green)
-                    views.setTextViewText(R.id.widget_status_title, "qWDTT: Активен")
+                    views.setTextViewText(R.id.widget_status_title, "Lino: Активен")
                     views.setTextViewText(R.id.widget_stats_text, statsText ?: "Туннель запущен")
                     views.setImageViewResource(R.id.widget_toggle_button, android.R.drawable.ic_media_pause)
                     views.setInt(R.id.widget_toggle_button, "setColorFilter", android.graphics.Color.parseColor("#FF5252")) // Red pause button
                 } else {
                     views.setImageViewResource(R.id.widget_status_dot, R.drawable.widget_dot_gray)
-                    views.setTextViewText(R.id.widget_status_title, "qWDTT: Отключен")
+                    views.setTextViewText(R.id.widget_status_title, "Lino: Отключен")
                     views.setTextViewText(R.id.widget_stats_text, "Нажмите для подключения")
                     views.setImageViewResource(R.id.widget_toggle_button, android.R.drawable.ic_media_play)
                     views.setInt(R.id.widget_toggle_button, "setColorFilter", android.graphics.Color.parseColor("#3DDC84")) // Green play button
@@ -92,38 +95,6 @@ class TunnelWidgetProvider : AppWidgetProvider() {
                 
                 appWidgetManager.updateAppWidget(widgetId, views)
             }
-        }
-
-        private fun updateAppWidget(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int) {
-            val views = RemoteViews(context.packageName, R.layout.tunnel_widget)
-            val running = TunnelManager.running.value
-            val stats = TunnelManager.stats.value
-            
-            // Set initial state
-            if (running) {
-                views.setImageViewResource(R.id.widget_status_dot, R.drawable.widget_dot_green)
-                views.setTextViewText(R.id.widget_status_title, "qWDTT: Активен")
-                views.setTextViewText(R.id.widget_stats_text, stats)
-                views.setImageViewResource(R.id.widget_toggle_button, android.R.drawable.ic_media_pause)
-                views.setInt(R.id.widget_toggle_button, "setColorFilter", android.graphics.Color.parseColor("#FF5252"))
-            } else {
-                views.setImageViewResource(R.id.widget_status_dot, R.drawable.widget_dot_gray)
-                views.setTextViewText(R.id.widget_status_title, "qWDTT: Отключен")
-                views.setTextViewText(R.id.widget_stats_text, "Нажмите для подключения")
-                views.setImageViewResource(R.id.widget_toggle_button, android.R.drawable.ic_media_play)
-                views.setInt(R.id.widget_toggle_button, "setColorFilter", android.graphics.Color.parseColor("#3DDC84"))
-            }
-            
-            val intent = Intent(context, TunnelWidgetProvider::class.java).apply {
-                action = ACTION_TOGGLE
-            }
-            val pendingIntent = PendingIntent.getBroadcast(
-                context, 0, intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            views.setOnClickPendingIntent(R.id.widget_toggle_button, pendingIntent)
-            
-            appWidgetManager.updateAppWidget(appWidgetId, views)
         }
 
         private fun openVpnPermissionActivity(context: Context) {

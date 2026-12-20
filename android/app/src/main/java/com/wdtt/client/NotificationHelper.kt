@@ -36,7 +36,7 @@ object NotificationHelper {
         }
         val channel = NotificationChannel(
             TUNNEL_CHANNEL_ID,
-            "qWDTT Туннель",
+            "Lino Туннель",
             NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
             description = "Статус VPN-туннеля и переподключение"

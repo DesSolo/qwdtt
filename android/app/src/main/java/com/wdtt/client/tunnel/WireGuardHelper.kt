@@ -29,7 +29,7 @@ class WireGuardHelper(context: Context) {
     }
 
     class WgTunnel : Tunnel {
-        override fun getName() = "wdtt"
+        override fun getName() = "Lino"
         override fun onStateChange(newState: Tunnel.State) {}
     }
 

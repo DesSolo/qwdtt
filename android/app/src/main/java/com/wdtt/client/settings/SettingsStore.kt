@@ -76,13 +76,14 @@ class SettingsStore(context: Context) {
          * потолок не зависит от числа ссылок и держится небольшим.
          */
         const val TEAMS_MAX_WORKERS = 54
+        const val TEAMS_MAX_CALLS = TEAMS_MAX_WORKERS / WORKERS_PER_VK_GROUP
 
         /** Стоит вместо хеша звонка там, где он обязателен (client/creds_teams.go). */
         const val TEAMS_LINK_PLACEHOLDER = "vkteams"
 
         /** Потоков в режиме VK Teams: кратно 9, от 9 до [TEAMS_MAX_WORKERS]. */
-        fun teamsWorkers(requested: Int): Int =
-            requested.coerceIn(WORKERS_PER_VK_GROUP, TEAMS_MAX_WORKERS) /
+        fun teamsWorkers(requested: Int, calls: Int? = null): Int =
+            (calls?.coerceIn(1, TEAMS_MAX_CALLS)?.times(WORKERS_PER_VK_GROUP) ?: requested).coerceIn(WORKERS_PER_VK_GROUP, TEAMS_MAX_WORKERS) /
                 WORKERS_PER_VK_GROUP * WORKERS_PER_VK_GROUP
 
         /** Файл кэша кредов VK Teams (флаг -teams-cache Go-клиента). */
@@ -99,13 +100,6 @@ class SettingsStore(context: Context) {
             if (accountMode) 1 else WORKERS_PER_VK_GROUP
 
         private val Context.dataStore by preferencesDataStore("settings")
-        private val PEER = stringPreferencesKey("peer")
-        private val VK_HASHES = stringPreferencesKey("vk_hashes")
-        private val GLOBAL_VK_HASHES = stringPreferencesKey("global_vk_hashes")
-        private val SECONDARY_VK_HASH = stringPreferencesKey("secondary_vk_hash")
-        private val WORKERS_PER_HASH = intPreferencesKey("workers_per_hash")
-        private val PROTOCOL = stringPreferencesKey("protocol")
-        private val LISTEN_PORT = intPreferencesKey("listen_port")
         private val MANUAL_PORTS_ENABLED = booleanPreferencesKey("manual_ports_enabled")
         private val SERVER_DTLS_PORT = intPreferencesKey("server_dtls_port")
         private val SERVER_WG_PORT = intPreferencesKey("server_wg_port")
@@ -122,35 +116,10 @@ class SettingsStore(context: Context) {
         private val TURN_HOSTS = stringPreferencesKey("turn_hosts")
         private val SNI = stringPreferencesKey("sni")
 
-        private val DEPLOY_IP = stringPreferencesKey("deploy_ip")
-        private val DEPLOY_LOGIN = stringPreferencesKey("deploy_login")
-        private val DEPLOY_PASSWORD = stringPreferencesKey("deploy_password")
-        private val DEPLOY_PASSWORD_ENCRYPTED = stringPreferencesKey("deploy_password_encrypted")
-        private val DEPLOY_SSH_USE_KEY = booleanPreferencesKey("deploy_ssh_use_key")
-        private val DEPLOY_SSH_PRIVATE_KEY_ENCRYPTED = stringPreferencesKey("deploy_ssh_private_key_encrypted")
-        private val DEPLOY_SSH_PRIVATE_KEY = stringPreferencesKey("deploy_ssh_private_key") // legacy plaintext
-        private val DEPLOY_SSH_KEY_PASSPHRASE_ENCRYPTED = stringPreferencesKey("deploy_ssh_key_passphrase_encrypted")
-        private val DEPLOY_SSH_KEY_PASSPHRASE = stringPreferencesKey("deploy_ssh_key_passphrase") // legacy
-        private val DEPLOY_SSH_KEY_NAME = stringPreferencesKey("deploy_ssh_key_name")
-        private val DEPLOY_SSH_PORT = stringPreferencesKey("deploy_ssh_port")
-        private val DEPLOY_DNS1 = stringPreferencesKey("deploy_dns1")
-        private val DEPLOY_DNS2 = stringPreferencesKey("deploy_dns2")
         private val EXCLUDED_APPS = stringPreferencesKey("excluded_apps")
         
         private val DETAILED_LOGS = booleanPreferencesKey("detailed_logs")
         
-        // ═══ Пароли и Управление ═══
-        private val CONNECTION_PASSWORD = stringPreferencesKey("connection_password")
-        private val CONNECTION_PASSWORD_ENCRYPTED = stringPreferencesKey("connection_password_encrypted")
-        /** Ключ диагностики сервера (dk= из ссылки) для текущего профиля. */
-        private val DIAG_KEY_ENCRYPTED = stringPreferencesKey("diag_key_encrypted")
-        private val DEPLOY_MAIN_PASSWORD = stringPreferencesKey("deploy_main_password")
-        private val DEPLOY_MAIN_PASSWORD_ENCRYPTED = stringPreferencesKey("deploy_main_password_encrypted")
-        private val DEPLOY_ADMIN_ID = stringPreferencesKey("deploy_admin_id")
-        private val DEPLOY_ADMIN_ID_ENCRYPTED = stringPreferencesKey("deploy_admin_id_encrypted")
-        private val DEPLOY_BOT_TOKEN = stringPreferencesKey("deploy_bot_token")
-        private val DEPLOY_BOT_TOKEN_ENCRYPTED = stringPreferencesKey("deploy_bot_token_encrypted")
-
         // ═══ Captcha Solve Mode ═══
         private val CAPTCHA_MODE = stringPreferencesKey("captcha_mode") // "auto", "wv", or "rjs"
         private val CAPTCHA_SOLVE_METHOD = stringPreferencesKey("captcha_solve_method") // "manual" or "auto"
@@ -163,8 +132,8 @@ class SettingsStore(context: Context) {
         private val GO_DNS_PRESET = stringPreferencesKey("go_dns_preset") // yandex/cloudflare/google/custom
         private val GO_DNS_CUSTOM = stringPreferencesKey("go_dns_custom")
         private val GO_DNS_DOH_CUSTOM = stringPreferencesKey("go_dns_doh_custom")
-        private val OBFS_MODE = stringPreferencesKey("obfs_mode") // "audio" or "video"
-        private val INTERFACE_ROLE = stringPreferencesKey("interface_role") // "user" or "admin"
+        private val OBFS_MODE = stringPreferencesKey("obfs_mode")
+        private val TEAMS_CALLS = intPreferencesKey("teams_calls")
         
         // ═══ VPN Exclusions Mode ═══
         private val IS_WHITELIST = booleanPreferencesKey("is_whitelist")
@@ -178,22 +147,9 @@ class SettingsStore(context: Context) {
         private val THEME_PALETTE = stringPreferencesKey("theme_palette")
 
         val CURRENT_PROFILE_ID = stringPreferencesKey("current_profile_id")
-        val CURRENT_PROFILE_NAME = stringPreferencesKey("current_profile_name")
-
-        private val UPDATE_LAST_CHECK_AT = longPreferencesKey("update_last_check_at")
-        private val UPDATE_LATEST_VERSION = stringPreferencesKey("update_latest_version")
-        private val UPDATE_LAST_ERROR = stringPreferencesKey("update_last_error")
-        private val UPDATE_CHECK_INTERVAL_HOURS = intPreferencesKey("update_check_interval_hours")
-        private val UPDATE_POSTPONE_UNTIL = longPreferencesKey("update_postpone_until")
-        private val UPDATE_POSTPONE_VERSION = stringPreferencesKey("update_postpone_version")
-        private val INCLUDE_BETA_UPDATES = booleanPreferencesKey("include_beta_updates")
-        private val SUPPORT_NOTICE_SHOWN_VERSION_CODE = intPreferencesKey("support_notice_shown_version_code")
-
-        /** versionCode, при первом запуске которого показывается экран поддержки (донат + канал). */
-        const val SUPPORT_NOTICE_VERSION_CODE = 28
 
         // ═══ Поведение ═══
-        private val AUTO_SWITCH_TO_LOGS = booleanPreferencesKey("auto_switch_to_logs")
+        private val AUTO_CONNECT = booleanPreferencesKey("auto_connect")
         private val STOP_ON_WIFI = booleanPreferencesKey("stop_on_wifi")
         /** Автоперерезолв доменов обхода и reload WG при смене IP. */
         private val BYPASS_AUTO_REFRESH = booleanPreferencesKey("bypass_auto_refresh")
@@ -410,13 +366,6 @@ class SettingsStore(context: Context) {
         scheduleMigrations(this)
     }
 
-    val peer: Flow<String> = dataStore.data.map { it[PEER] ?: "" }
-    val vkHashes: Flow<String> = dataStore.data.map { it[VK_HASHES] ?: "" }
-    val globalVkHashes: Flow<String> = appContext.dataStore.data.map { it[GLOBAL_VK_HASHES] ?: "" }
-    val secondaryVkHash: Flow<String> = appContext.dataStore.data.map { it[SECONDARY_VK_HASH] ?: "" }
-    val workersPerHash: Flow<Int> = dataStore.data.map { it[WORKERS_PER_HASH] ?: 9 }
-    val protocol: Flow<String> = dataStore.data.map { it[PROTOCOL] ?: "udp" }
-    val listenPort: Flow<Int> = dataStore.data.map { it[LISTEN_PORT] ?: 9000 }
     val manualPortsEnabled: Flow<Boolean> = dataStore.data.map { it[MANUAL_PORTS_ENABLED] ?: false }
     val serverDtlsPort: Flow<Int> = dataStore.data.map { it[SERVER_DTLS_PORT] ?: 56000 }
     val serverWgPort: Flow<Int> = dataStore.data.map { it[SERVER_WG_PORT] ?: 56001 }
@@ -435,44 +384,10 @@ class SettingsStore(context: Context) {
     val turnHosts: Flow<String> = dataStore.data.map { it[TURN_HOSTS] ?: "" }
     val sni: Flow<String> = dataStore.data.map { it[SNI] ?: "" }
 
-    val deployIp: Flow<String> = dataStore.data.map { it[DEPLOY_IP] ?: "" }
-    val deployLogin: Flow<String> = dataStore.data.map { it[DEPLOY_LOGIN] ?: "" }
-    val deployPassword: Flow<String> = dataStore.data.map {
-        readSecret(it, DEPLOY_PASSWORD_ENCRYPTED, DEPLOY_PASSWORD)
-    }
-    val deploySshUseKey: Flow<Boolean> = dataStore.data.map { it[DEPLOY_SSH_USE_KEY] ?: false }
-    val deploySshPrivateKey: Flow<String> = dataStore.data.map {
-        readSecret(it, DEPLOY_SSH_PRIVATE_KEY_ENCRYPTED, DEPLOY_SSH_PRIVATE_KEY)
-    }
-    val deploySshKeyPassphrase: Flow<String> = dataStore.data.map {
-        readSecret(it, DEPLOY_SSH_KEY_PASSPHRASE_ENCRYPTED, DEPLOY_SSH_KEY_PASSPHRASE)
-    }
-    val deploySshKeyName: Flow<String> = dataStore.data.map { it[DEPLOY_SSH_KEY_NAME] ?: "" }
-    val deploySshPort: Flow<String> = dataStore.data.map { it[DEPLOY_SSH_PORT] ?: "" }
-    val deployDns1: Flow<String> = dataStore.data.map { it[DEPLOY_DNS1] ?: "1.1.1.1" }
-    val deployDns2: Flow<String> = dataStore.data.map { it[DEPLOY_DNS2] ?: "1.0.0.1" }
-    
     val excludedApps: Flow<String> = dataStore.data.map { it[EXCLUDED_APPS] ?: "" }
     
     val detailedLogs: Flow<Boolean> = dataStore.data.map { it[DETAILED_LOGS] ?: false }
     
-    // ═══ Пароли и Управление ═══
-    val connectionPassword: Flow<String> = dataStore.data.map {
-        readSecret(it, CONNECTION_PASSWORD_ENCRYPTED, CONNECTION_PASSWORD)
-    }
-    val diagKey: Flow<String> = dataStore.data.map {
-        readSecret(it, DIAG_KEY_ENCRYPTED, DIAG_KEY_ENCRYPTED)
-    }
-    val deployMainPassword: Flow<String> = dataStore.data.map {
-        readSecret(it, DEPLOY_MAIN_PASSWORD_ENCRYPTED, DEPLOY_MAIN_PASSWORD)
-    }
-    val deployAdminId: Flow<String> = dataStore.data.map {
-        readSecret(it, DEPLOY_ADMIN_ID_ENCRYPTED, DEPLOY_ADMIN_ID)
-    }
-    val deployBotToken: Flow<String> = dataStore.data.map {
-        readSecret(it, DEPLOY_BOT_TOKEN_ENCRYPTED, DEPLOY_BOT_TOKEN)
-    }
-
     // ═══ Captcha Solve Mode ═══
     val captchaMode: Flow<String> = dataStore.data.map { it[CAPTCHA_MODE] ?: "auto" }
     val captchaSolveMethod: Flow<String> = dataStore.data.map { it[CAPTCHA_SOLVE_METHOD] ?: "auto" }
@@ -489,11 +404,23 @@ class SettingsStore(context: Context) {
     val goDnsPreset: Flow<String> = dataStore.data.map { normalizeGoDnsPreset(it[GO_DNS_PRESET]) }
     val goDnsCustom: Flow<String> = dataStore.data.map { it[GO_DNS_CUSTOM] ?: "" }
     val goDnsDohCustom: Flow<String> = dataStore.data.map { it[GO_DNS_DOH_CUSTOM] ?: "" }
-    val obfsMode: Flow<String> = dataStore.data.map { normalizeObfsMode(it[OBFS_MODE]) }
-    /** "admin" показывает вкладку Деплой; "user" скрывает. По умолчанию admin. */
-    val interfaceRole: Flow<String> = dataStore.data.map {
-        if ((it[INTERFACE_ROLE] ?: "admin").equals("user", ignoreCase = true)) "user" else "admin"
+    val teamsCalls: Flow<Int?> = dataStore.data.map { it[TEAMS_CALLS] }
+
+    suspend fun saveTeamsCalls(calls: Int?) {
+        dataStore.edit { prefs ->
+            if (calls == null) prefs.remove(TEAMS_CALLS)
+            else prefs[TEAMS_CALLS] = calls.coerceIn(1, TEAMS_MAX_CALLS)
+        }
     }
+
+    suspend fun resetConnectionSettings() {
+        dataStore.edit { prefs ->
+            prefs.remove(TEAMS_CALLS)
+            prefs.remove(OBFS_MODE)
+        }
+    }
+
+    val obfsMode: Flow<String> = dataStore.data.map { normalizeObfsMode(it[OBFS_MODE]) }
     val captchaWbvSolveMethod: Flow<String> = dataStore.data.map { it[CAPTCHA_WBV_SOLVE_METHOD] ?: "auto" }
 
     // ═══ VPN Exclusions Mode ═══
@@ -517,19 +444,9 @@ class SettingsStore(context: Context) {
     val themePalette: Flow<String> = dataStore.data.map { it[THEME_PALETTE] ?: "indigo" }
 
     val currentProfileId: Flow<String> = dataStore.data.map { it[CURRENT_PROFILE_ID] ?: "" }
-    val currentProfileName: Flow<String> = dataStore.data.map { it[CURRENT_PROFILE_NAME] ?: "" }
-
-    val updateLastCheckAt: Flow<Long> = dataStore.data.map { it[UPDATE_LAST_CHECK_AT] ?: 0L }
-    val updateLatestVersion: Flow<String> = dataStore.data.map { it[UPDATE_LATEST_VERSION] ?: "" }
-    val updateLastError: Flow<String> = dataStore.data.map { it[UPDATE_LAST_ERROR] ?: "" }
-    val updateCheckIntervalHours: Flow<Int> = dataStore.data.map { it[UPDATE_CHECK_INTERVAL_HOURS] ?: 24 }
-    val updatePostponeUntil: Flow<Long> = dataStore.data.map { it[UPDATE_POSTPONE_UNTIL] ?: 0L }
-    val updatePostponeVersion: Flow<String> = dataStore.data.map { it[UPDATE_POSTPONE_VERSION] ?: "" }
-    val includeBetaUpdates: Flow<Boolean> = dataStore.data.map { it[INCLUDE_BETA_UPDATES] ?: false }
-    val supportNoticeShownVersionCode: Flow<Int> = dataStore.data.map { it[SUPPORT_NOTICE_SHOWN_VERSION_CODE] ?: 0 }
 
     // ═══ Поведение ═══
-    val autoSwitchToLogs: Flow<Boolean> = dataStore.data.map { it[AUTO_SWITCH_TO_LOGS] ?: true }
+    val autoConnect: Flow<Boolean> = dataStore.data.map { it[AUTO_CONNECT] ?: false }
     val stopOnWifi: Flow<Boolean> = dataStore.data.map { it[STOP_ON_WIFI] ?: false }
     /** Периодический перерезолв доменов обхода. По умолчанию включён. */
     val bypassAutoRefresh: Flow<Boolean> = dataStore.data.map { it[BYPASS_AUTO_REFRESH] ?: true }
@@ -547,8 +464,8 @@ class SettingsStore(context: Context) {
         it[SUB_AUTO_REFRESH_HOURS] ?: DEFAULT_SUB_AUTO_REFRESH_HOURS
     }
 
-    suspend fun saveAutoSwitchToLogs(enabled: Boolean) {
-        dataStore.edit { prefs -> prefs[AUTO_SWITCH_TO_LOGS] = enabled }
+    suspend fun saveAutoConnect(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[AUTO_CONNECT] = enabled }
     }
 
     suspend fun saveStopOnWifi(enabled: Boolean) {
@@ -616,83 +533,15 @@ class SettingsStore(context: Context) {
         }
     }
 
-    suspend fun saveCurrentProfile(id: String, name: String) {
+    suspend fun selectProfile(profile: ConnectionProfile?) {
         dataStore.edit { prefs ->
-            prefs[CURRENT_PROFILE_ID] = id
-            prefs[CURRENT_PROFILE_NAME] = name
-        }
-    }
-
-    suspend fun saveUpdateState(lastCheckAt: Long, latestVersion: String, error: String) {
-        dataStore.edit { prefs ->
-            prefs[UPDATE_LAST_CHECK_AT] = lastCheckAt
-            prefs[UPDATE_LATEST_VERSION] = latestVersion
-            prefs[UPDATE_LAST_ERROR] = error
-        }
-    }
-
-    suspend fun saveUpdateCheckIntervalHours(hours: Int) {
-        dataStore.edit { prefs ->
-            prefs[UPDATE_CHECK_INTERVAL_HOURS] = hours
-        }
-    }
-
-    suspend fun saveIncludeBetaUpdates(enabled: Boolean) {
-        dataStore.edit { prefs ->
-            prefs[INCLUDE_BETA_UPDATES] = enabled
-        }
-    }
-
-    suspend fun saveSupportNoticeShownVersionCode(versionCode: Int) {
-        dataStore.edit { prefs ->
-            prefs[SUPPORT_NOTICE_SHOWN_VERSION_CODE] = versionCode
-        }
-    }
-
-    suspend fun saveUpdatePostpone(version: String, until: Long) {
-        dataStore.edit { prefs ->
-            prefs[UPDATE_POSTPONE_VERSION] = version
-            prefs[UPDATE_POSTPONE_UNTIL] = until
-        }
-    }
-
-    suspend fun save(
-        peer: String,
-        vkHashes: String,
-        secondaryVkHash: String,
-        workersPerHash: Int,
-        protocol: String,
-        listenPort: Int,
-        sni: String = "",
-    ) {
-        dataStore.edit { prefs ->
-            val cleanVkHashes = vkHashes.split(Regex("[,\\s\\n]+"))
-                .map { stripVkUrlStatic(it) }
-                .filter { it.isNotBlank() }
-                .distinct()
-                .joinToString(",")
-
-            prefs[PEER] = peer
-            prefs[VK_HASHES] = cleanVkHashes
-            prefs[SECONDARY_VK_HASH] = secondaryVkHash
-            prefs[WORKERS_PER_HASH] = workersPerHash
-            prefs[PROTOCOL] = protocol
-            prefs[LISTEN_PORT] = listenPort
-            prefs[SNI] = sni
+            prefs[CURRENT_PROFILE_ID] = profile?.id.orEmpty()
         }
     }
 
     suspend fun saveManualPortsEnabled(enabled: Boolean) {
         dataStore.edit { prefs ->
             prefs[MANUAL_PORTS_ENABLED] = enabled
-        }
-    }
-
-    suspend fun savePorts(serverDtlsPort: Int, serverWgPort: Int, listenPort: Int) {
-        dataStore.edit { prefs ->
-            prefs[SERVER_DTLS_PORT] = serverDtlsPort
-            prefs[SERVER_WG_PORT] = serverWgPort
-            prefs[LISTEN_PORT] = listenPort
         }
     }
 
@@ -712,68 +561,11 @@ class SettingsStore(context: Context) {
         dataStore.edit { prefs -> prefs[TURN_HOSTS] = sanitizeTurnHosts(hosts).trim() }
     }
 
-    suspend fun saveGlobalVkHashes(hashes: String) {
-        appContext.dataStore.edit { it[GLOBAL_VK_HASHES] = hashes }
-    }
-
-    /**
-     * Заменяет завершённые звонки новыми — в рабочем списке и, если они там
-     * есть, в общих хешах (их использует профиль с «общими хешами»).
-     */
-    suspend fun replaceVkHashes(dead: Collection<String>, fresh: List<String>) {
+    suspend fun toggleExcludedApp(packageName: String) {
         dataStore.edit { prefs ->
-            prefs[VK_HASHES] = replaceHashList(prefs[VK_HASHES].orEmpty(), dead, fresh)
-        }
-        appContext.dataStore.edit { prefs ->
-            val global = prefs[GLOBAL_VK_HASHES].orEmpty()
-            val replaced = replaceHashList(global, dead, fresh)
-            if (replaced != global && global.isNotBlank()) prefs[GLOBAL_VK_HASHES] = replaced
-        }
-    }
-
-    suspend fun saveDeploy(
-        ip: String,
-        login: String,
-        pass: String,
-        sshPort: String,
-        dns1: String,
-        dns2: String,
-        useSshKey: Boolean? = null,
-        keyPassphrase: String? = null,
-    ) {
-        dataStore.edit { prefs ->
-            prefs[DEPLOY_IP] = ip
-            prefs[DEPLOY_LOGIN] = login
-            prefs.putSecret(DEPLOY_PASSWORD_ENCRYPTED, DEPLOY_PASSWORD, pass)
-            prefs[DEPLOY_SSH_PORT] = sshPort
-            prefs[DEPLOY_DNS1] = dns1
-            prefs[DEPLOY_DNS2] = dns2
-            useSshKey?.let { prefs[DEPLOY_SSH_USE_KEY] = it }
-            keyPassphrase?.let {
-                prefs.putSecret(DEPLOY_SSH_KEY_PASSPHRASE_ENCRYPTED, DEPLOY_SSH_KEY_PASSPHRASE, it)
-            }
-        }
-    }
-
-    suspend fun saveDeploySshPrivateKey(keyContent: String, keyName: String) {
-        dataStore.edit { prefs ->
-            prefs.putSecret(DEPLOY_SSH_PRIVATE_KEY_ENCRYPTED, DEPLOY_SSH_PRIVATE_KEY, keyContent)
-            prefs[DEPLOY_SSH_KEY_NAME] = keyName
-            prefs[DEPLOY_SSH_USE_KEY] = true
-        }
-    }
-
-    suspend fun clearDeploySshPrivateKey() {
-        dataStore.edit { prefs ->
-            prefs.remove(DEPLOY_SSH_PRIVATE_KEY_ENCRYPTED)
-            prefs.remove(DEPLOY_SSH_PRIVATE_KEY)
-            prefs.remove(DEPLOY_SSH_KEY_NAME)
-        }
-    }
-
-    suspend fun saveExcludedApps(packages: String) {
-        dataStore.edit { prefs ->
-            prefs[EXCLUDED_APPS] = packages
+            val selected = prefs[EXCLUDED_APPS].orEmpty().split(',').filter(String::isNotEmpty).toMutableSet()
+            if (!selected.add(packageName)) selected.remove(packageName)
+            prefs[EXCLUDED_APPS] = selected.joinToString(",")
             prefs[SPLIT_TUNNEL_WHITELIST_MIGRATED] = true
         }
     }
@@ -784,29 +576,6 @@ class SettingsStore(context: Context) {
         }
     }
     
-    // ═══ Сохранение пароля подключения ═══
-    suspend fun saveConnectionPassword(password: String) {
-        dataStore.edit { prefs ->
-            prefs.putSecret(CONNECTION_PASSWORD_ENCRYPTED, CONNECTION_PASSWORD, password)
-        }
-    }
-
-    suspend fun saveDiagKey(key: String) {
-        dataStore.edit { prefs ->
-            prefs.putSecret(DIAG_KEY_ENCRYPTED, DIAG_KEY_ENCRYPTED, key.trim())
-        }
-    }
-    
-    // ═══ Сохранение секретов деплоя ═══
-    suspend fun saveDeploySecrets(mainPass: String, adminId: String, botToken: String, sshPort: String) {
-        dataStore.edit { prefs ->
-            prefs.putSecret(DEPLOY_MAIN_PASSWORD_ENCRYPTED, DEPLOY_MAIN_PASSWORD, mainPass)
-            prefs.putSecret(DEPLOY_ADMIN_ID_ENCRYPTED, DEPLOY_ADMIN_ID, adminId)
-            prefs.putSecret(DEPLOY_BOT_TOKEN_ENCRYPTED, DEPLOY_BOT_TOKEN, botToken)
-            prefs[DEPLOY_SSH_PORT] = sshPort
-        }
-    }
-
     // ═══ Сохранение режима обхода капчи ═══
     suspend fun saveCaptchaMode(mode: String) {
         dataStore.edit { prefs ->
@@ -862,13 +631,6 @@ class SettingsStore(context: Context) {
     suspend fun saveObfsMode(mode: String) {
         dataStore.edit { prefs ->
             prefs[OBFS_MODE] = normalizeObfsMode(mode)
-        }
-    }
-
-    suspend fun saveInterfaceRole(role: String) {
-        val normalized = if (role.equals("user", ignoreCase = true)) "user" else "admin"
-        dataStore.edit { prefs ->
-            prefs[INTERFACE_ROLE] = normalized
         }
     }
 
@@ -952,11 +714,6 @@ class SettingsStore(context: Context) {
 
     private suspend fun migrateSecretsToKeystore() {
         dataStore.edit { prefs ->
-            prefs.migrateSecret(DEPLOY_PASSWORD_ENCRYPTED, DEPLOY_PASSWORD)
-            prefs.migrateSecret(CONNECTION_PASSWORD_ENCRYPTED, CONNECTION_PASSWORD)
-            prefs.migrateSecret(DEPLOY_MAIN_PASSWORD_ENCRYPTED, DEPLOY_MAIN_PASSWORD)
-            prefs.migrateSecret(DEPLOY_ADMIN_ID_ENCRYPTED, DEPLOY_ADMIN_ID)
-            prefs.migrateSecret(DEPLOY_BOT_TOKEN_ENCRYPTED, DEPLOY_BOT_TOKEN)
             prefs.migrateSecret(SOCKS_PASSWORD_ENCRYPTED, SOCKS_PASSWORD)
         }
     }
@@ -1003,7 +760,6 @@ class SettingsStore(context: Context) {
             if (legacyKey != encryptedKey) remove(legacyKey)
         } else {
             this[encryptedKey] = secureStore.encrypt(value)
-            // Важно: для SSH-ключа encryptedKey == legacyKey — нельзя remove после записи.
             if (legacyKey != encryptedKey) {
                 remove(legacyKey)
             }

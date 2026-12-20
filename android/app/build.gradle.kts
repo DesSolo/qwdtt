@@ -6,20 +6,21 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-android {
-    val targetAbis = providers.gradleProperty("targetAbis")
-        .orNull
-        ?.split(',')
-        ?.map { it.trim() }
-        ?.filter { it.isNotEmpty() }
-        ?.ifEmpty { null }
-        ?: listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+val supportedAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+val targetAbis = providers.gradleProperty("targetAbis")
+    .orNull
+    ?.split(',')
+    ?.map { it.trim() }
+    ?.filter { it.isNotEmpty() }
+    ?.ifEmpty { null }
+    ?: supportedAbis
 
+android {
     namespace = "com.wdtt.client"   
     compileSdk = 35
     
     defaultConfig {
-        applicationId = "net.qwdtt.client"
+        applicationId = "net.qwdtt.lino"
         minSdk = 28
         targetSdk = 35
         versionCode = 48
@@ -101,6 +102,10 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            // Transitive AARs can otherwise advertise ABIs without a matching Go client.
+            for (abi in (supportedAbis + "x86") - targetAbis.toSet()) {
+                excludes += "**/$abi/*.so"
+            }
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -126,6 +131,8 @@ android {
 
     sourceSets {
         getByName("main") {
+            // Old checkouts can still contain an ignored Linux binary in src/main/assets.
+            assets.setSrcDirs(emptyList<String>())
             jniLibs.setSrcDirs(listOf("src/main/jniLibs"))
         }
     }
@@ -136,36 +143,18 @@ tasks.register<Exec>("buildNativeLibs") {
     description = "Build Go client binaries for Android ABIs and copy them into app/src/main/jniLibs"
     workingDir = rootDir
     commandLine("bash", rootDir.parentFile.resolve("scripts/build-native-libs.sh").absolutePath)
-    environment(
-        "TARGET_ABIS",
-        providers.gradleProperty("targetAbis").orNull?.replace(',', ' ')
-            ?: "arm64-v8a armeabi-v7a x86_64",
-    )
-}
-
-tasks.register<Exec>("buildServerAsset") {
-    group = "build"
-    description = "Build Linux server binary and copy it into app assets"
-    workingDir = rootDir.parentFile.resolve("server")
-    environment("GOOS", "linux")
-    environment("GOARCH", "amd64")
-    environment("CGO_ENABLED", "0")
-    commandLine(
-        "go",
-        "build",
-        "-trimpath",
-        "-o",
-        rootDir.resolve("app/src/main/assets/server").absolutePath,
-        "./cmd/wdtt-server",
-    )
+    environment("TARGET_ABIS", targetAbis.joinToString(" "))
 }
 
 tasks.named("preBuild").configure {
     dependsOn("buildNativeLibs")
-    dependsOn("buildServerAsset")
 }
 
 dependencies {
+    constraints {
+        // The scanner brings in Fragment 1.0, which predates Activity Result contracts.
+        implementation("androidx.fragment:fragment:1.8.5")
+    }
     implementation("androidx.core:core-ktx:1.15.0")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.ui:ui")
@@ -180,11 +169,11 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("com.wireguard.android:tunnel:1.0.20230706")
-    implementation("com.github.mwiede:jsch:0.2.16")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     implementation("com.google.zxing:core:3.5.3")
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }
