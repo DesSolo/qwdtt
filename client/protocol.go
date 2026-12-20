@@ -58,8 +58,8 @@ func SendAuth(conn net.Conn, deviceID, password string) error {
 }
 
 // RequestRawConfig запрашивает у сервера конфигурацию для raw-IP режима
-// (без WireGuard) — сервер отвечает "RAWCONF:ip|dns|mtu" (см. server/raw.go
-// handleConnRaw). ip пусто на первый вызов, если сервер ещё не назначил его.
+// (без WireGuard) — сервер отвечает "RAWCONF:ip|dns|mtu" (см. server/internal/raw/router.go
+// Router.Handle). ip пусто на первый вызов, если сервер ещё не назначил его.
 func RequestRawConfig(conn net.Conn, deviceID, password string) (ip, dnsCSV string, mtu int, err error) {
 	payload := fmt.Sprintf("GETCONF_RAW:%s|%s", deviceID, password)
 	if _, err = conn.Write([]byte(payload)); err != nil {

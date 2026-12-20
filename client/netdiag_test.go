@@ -14,7 +14,7 @@ import (
 )
 
 // Тестовый вектор вывода ключа диагностики — такой же стоит в
-// server/netdiag_test.go: клиент и сервер обязаны выводить один ключ.
+// server/internal/diagnostics/diagnostics_test.go: клиент и сервер обязаны выводить один ключ.
 const (
 	diagVectorToken = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
 	diagVectorKey   = "0f2aecd3cd0a9fca825b30c36f38e91e2e81e5a8e4abafd8e758c76fb351702e"
@@ -46,7 +46,7 @@ func TestDiagKeyVector(t *testing.T) {
 }
 
 func TestWrapKeyIDMatchesServer(t *testing.T) {
-	// sha256("WDTT-WRAP-ID-v1\x00secret")[:8] — то же, что server/database_bot.go.
+	// sha256("WDTT-WRAP-ID-v1\x00secret")[:8] — то же, что server/internal/transport/keys.go.
 	if got := wrapKeyID("secret"); len(got) != 16 {
 		t.Fatalf("wrapKeyID length %d", len(got))
 	}

@@ -1,6 +1,6 @@
 package main
 
-// Диагностика подключения через VK (серверная сторона — server/netdiag.go).
+// Диагностика подключения через VK (серверная сторона — server/internal/diagnostics/diagnostics.go).
 //
 // Когда туннель не поднимается, раньше пользователь видел только «DTLS
 // timeout» через 50 секунд — за этим прятались неверный пароль, закрытый
@@ -60,7 +60,7 @@ const (
 
 var diagRetransmits = []time.Duration{0, 700 * time.Millisecond, 1700 * time.Millisecond}
 
-// ─── Протокол (должен совпадать с server/netdiag.go) ───
+// ─── Протокол (должен совпадать с server/internal/diagnostics/diagnostics.go) ───
 
 type diagRequest struct {
 	Nonce     string `json:"n"`

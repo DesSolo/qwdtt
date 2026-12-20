@@ -227,6 +227,18 @@ sudo systemctl status wdtt-client
 
 `server/` → бинарь `wdtt-server`: DTLS, WRAP/RTP, выдача WG-конфига, `/etc/wdtt/passwords.json`, Telegram-бот.
 
+Из корня репозитория сервер можно собрать командой
+
+```bash
+go -C server build -o ../wdtt-server ./cmd/wdtt-server
+```
+
+Точка входа находится в [cmd/wdtt-server](server/cmd/wdtt-server/). Пакет
+[server](server/internal/server/) собирает зависимости и управляет запуском и остановкой.
+[Панель](server/internal/admin/) и [Telegram-бот](server/internal/telegram/) управляют
+доступами через [access](server/internal/access/). Там же проверяются привязки устройств.
+Для изменения формата ссылок и клиентского API см. [profile](server/internal/profile/).
+
 В GitHub Releases доступны Linux-бинарники `wdtt-server_<tag>_linux_amd64` и
 `wdtt-server_<tag>_linux_arm64` с файлами `.sha256`.
 

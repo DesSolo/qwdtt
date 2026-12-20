@@ -1,4 +1,4 @@
-module wg-turn-client
+module github.com/DesSolo/qwdtt/server
 
 go 1.25.0
 

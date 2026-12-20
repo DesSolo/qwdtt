@@ -424,9 +424,9 @@ type TurnParams struct {
 	ObfsMode string // "audio" or "video" — RTP masking mode
 	// NoDTLS: пропустить DTLS и идти RTP-obfs AEAD напрямую поверх TURN relay.
 	// Требует сервер, который умеет принимать прямые (без DTLS) сессии на
-	// отдельном порту/слушателе — см. server/main.go -listen-direct.
+	// отдельном порту/слушателе — см. server/internal/config/config.go -listen-direct.
 	NoDTLS bool
-	// RawMode: raw-IP без WireGuard (см. server/main.go -listen-raw, handleConnRaw).
+	// RawMode: raw-IP без WireGuard (см. server/internal/raw/router.go, Router.Handle).
 	// Подразумевает NoDTLS — сервер на -listen-raw DTLS не понимает.
 	RawMode bool
 	// Transport: как подключаться к TURN-relay VK — udp или tcp (см.

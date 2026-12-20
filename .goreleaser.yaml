@@ -4,6 +4,7 @@ project_name: qWDTT
 builds:
   - id: server
     dir: server
+    main: ./cmd/wdtt-server
     binary: wdtt-server
     env: [CGO_ENABLED=0]
     goos: [linux]

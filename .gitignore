@@ -13,6 +13,7 @@ local.properties
 
 # ===== Go binaries =====
 wdtt-server
+!/server/cmd/wdtt-server/
 wdtt-client
 wg-turn-client
 

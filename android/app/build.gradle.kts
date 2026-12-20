@@ -156,7 +156,7 @@ tasks.register<Exec>("buildServerAsset") {
         "-trimpath",
         "-o",
         rootDir.resolve("app/src/main/assets/server").absolutePath,
-        ".",
+        "./cmd/wdtt-server",
     )
 }
 
