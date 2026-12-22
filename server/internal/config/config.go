@@ -15,6 +15,7 @@ type Config struct {
 	AdminCert     string
 	AdminKey      string
 	WGPort        int
+	BalanceWG     bool
 	ManageNetwork bool
 	ConfigDir     string
 	MainPass      string
@@ -35,6 +36,7 @@ func Parse(fs *flag.FlagSet, args []string) (Config, error) {
 	fs.StringVar(&cfg.AdminCert, "admin-cert", "", "TLS сертификат admin API")
 	fs.StringVar(&cfg.AdminKey, "admin-key", "", "TLS ключ admin API")
 	fs.IntVar(&cfg.WGPort, "wg-port", 56001, "WireGuard UDP порт")
+	fs.BoolVar(&cfg.BalanceWG, "wg-balance", false, "экспериментальное распределение ответов WG между соединениями устройства")
 	fs.BoolVar(&cfg.ManageNetwork, "manage-network", true, "настраивать IP forwarding, NAT, правила FORWARD и сетевые sysctl")
 	fs.StringVar(&cfg.ConfigDir, "config-dir", "/etc/wdtt", "директория конфигурации")
 	fs.StringVar(&cfg.MainPass, "password", "", "пароль владельца")

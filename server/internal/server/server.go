@@ -24,6 +24,7 @@ import (
 )
 
 type Server struct {
+	wg     wgPool
 	cfg    config.Config
 	access *access.Service
 	meter  *stats.Meter

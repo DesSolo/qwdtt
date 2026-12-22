@@ -73,16 +73,11 @@ func (s *Server) handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint
 	}
 
 	// WG прокси
-	wgConn, err := net.Dial("udp", wgEndpoint)
+	wgConn, err := s.dialWG(wgEndpoint, hello.DeviceID)
 	if err != nil {
 		return
 	}
 	defer wgConn.Close()
-
-	if uc, ok := wgConn.(*net.UDPConn); ok {
-		uc.SetReadBuffer(2 * 1024 * 1024)
-		uc.SetWriteBuffer(2 * 1024 * 1024)
-	}
 
 	if _, err := wgConn.Write(firstPacket); err != nil {
 		return
@@ -97,7 +92,9 @@ func (s *Server) handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint
 
 	context.AfterFunc(pctx, func() {
 		clientConn.SetDeadline(time.Now())
-		wgConn.SetDeadline(time.Now())
+		if !s.cfg.BalanceWG {
+			wgConn.SetDeadline(time.Now())
+		}
 	})
 
 	var proxyWg sync.WaitGroup
@@ -115,10 +112,17 @@ func (s *Server) handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint
 				return
 			default:
 			}
-			clientConn.SetReadDeadline(time.Now().Add(30 * time.Minute))
+			idle := 30 * time.Minute
+			if s.cfg.BalanceWG {
+				idle = 90 * time.Second
+			}
+			clientConn.SetReadDeadline(time.Now().Add(idle))
 			nn, err := clientConn.Read(*b)
 			if err != nil {
 				return
+			}
+			if s.cfg.BalanceWG {
+				wgConn.lastSeen.Store(time.Now().UnixMilli())
 			}
 			// Skip keepalive packets: первый байт 0xFF, размер переменный
 			// (25-44 байта, было жёстко 1 байт) — см. комментарий в
@@ -149,8 +153,7 @@ func (s *Server) handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint
 				return
 			default:
 			}
-			wgConn.SetReadDeadline(time.Now().Add(30 * time.Minute))
-			nn, err := wgConn.Read(*b)
+			nn, err := wgConn.receive(pctx, *b)
 			if err != nil {
 				if transport.IsTimeout(err) {
 					if pctx.Err() != nil {
