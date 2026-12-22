@@ -23,8 +23,8 @@ android {
         applicationId = "net.qwdtt.lino"
         minSdk = 28
         targetSdk = 35
-        versionCode = 49
-        versionName = "1.8.0"
+        versionCode = 50
+        versionName = "1.9.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
