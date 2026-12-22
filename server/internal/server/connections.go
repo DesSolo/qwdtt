@@ -52,6 +52,9 @@ func (s *Server) handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint
 		if _, err := clientConn.Write([]byte(response)); err != nil {
 			return
 		}
+		if s.cfg.BalanceWG {
+			s.wg.resetActivity(hello.DeviceID)
+		}
 	}
 	buf := make([]byte, 1600)
 	clientConn.SetReadDeadline(time.Now().Add(5 * time.Minute))
@@ -79,11 +82,6 @@ func (s *Server) handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint
 	}
 	defer wgConn.Close()
 
-	if _, err := wgConn.Write(firstPacket); err != nil {
-		return
-	}
-	atomic.AddInt64(&s.meter.FromClient, int64(len(firstPacket)))
-
 	// Трекинг онлайн-статуса
 	defer s.meter.Track(hello.DeviceID)()
 
@@ -104,40 +102,31 @@ func (s *Server) handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint
 	go func() {
 		defer proxyWg.Done()
 		defer pcancel()
-		b := transport.GetBuf()
-		defer transport.PutBuf(b)
-		for {
-			select {
-			case <-pctx.Done():
-				return
-			default:
+		idle := 30 * time.Minute
+		if s.cfg.BalanceWG {
+			idle = wgIdleTimeout
+		}
+		for pkt := firstPacket; pctx.Err() == nil; {
+			if wgConn.queue != nil {
+				wgConn.lastSeen.Store(time.Now().UnixMilli())
 			}
-			idle := 30 * time.Minute
-			if s.cfg.BalanceWG {
-				idle = 90 * time.Second
+			if len(pkt) > 0 && pkt[0] == 0xff {
+				transport.AnswerKeepalive(clientConn, len(pkt))
+			} else {
+				if _, err := wgConn.Write(pkt); err != nil {
+					return
+				}
+				atomic.AddInt64(&s.meter.FromClient, int64(len(pkt)))
 			}
 			clientConn.SetReadDeadline(time.Now().Add(idle))
-			nn, err := clientConn.Read(*b)
+			if pctx.Err() != nil {
+				return
+			}
+			n, err := clientConn.Read(buf)
 			if err != nil {
 				return
 			}
-			if s.cfg.BalanceWG {
-				wgConn.lastSeen.Store(time.Now().UnixMilli())
-			}
-			// Skip keepalive packets: первый байт 0xFF, размер переменный
-			// (25-44 байта, было жёстко 1 байт) — см. комментарий в
-			// raw.Router.Handle. WireGuard-пакеты всегда начинаются с байта
-			// типа сообщения 1-4, никогда не 0xFF.
-			if nn > 0 && (*b)[0] == 0xFF {
-				transport.AnswerKeepalive(clientConn, nn)
-				continue
-			}
-			atomic.AddInt64(&s.meter.FromClient, int64(nn))
-			// Учёт трафика теперь происходит через IpcGet()
-
-			if _, err := wgConn.Write((*b)[:nn]); err != nil {
-				return
-			}
+			pkt = buf[:n]
 		}
 	}()
 

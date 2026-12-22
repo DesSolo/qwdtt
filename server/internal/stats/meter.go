@@ -13,6 +13,7 @@ import (
 )
 
 type Meter struct {
+	WGQueueDrops                atomic.Uint64
 	FromClient, ToClient, Total int64
 	Connections                 int32
 	activeDevicesMu             sync.Mutex
@@ -120,10 +121,10 @@ func (m *Meter) Run(ctx context.Context, configDir, natType string, sample func(
 			total := atomic.LoadInt64(&m.Total)
 			uptime := time.Since(serverStartTime)
 
-			log.Printf("[СТАТ] Активных: %d | Всего: %d | NAT: %s | ↑%.2f МБ | ↓%.2f МБ",
+			log.Printf("[СТАТ] Активных: %d | Всего: %d | NAT: %s | ↑%.2f МБ | ↓%.2f МБ | Потери в очередях WG: %d",
 				active, total, natType,
 				float64(fromC)/1024/1024,
-				float64(toC)/1024/1024,
+				float64(toC)/1024/1024, m.WGQueueDrops.Load(),
 			)
 
 			uptimeStr := formatUptime(uptime)

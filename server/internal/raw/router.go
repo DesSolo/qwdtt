@@ -26,36 +26,6 @@ import (
 // само маршрутизирует/NAT'ит дальше; даунлинк — один общий ридер TUN,
 // раздающий пакеты по dst IP в нужную клиентскую сессию.
 
-// downlinkChunkSizeFor — сколько подряд downlink-пакетов такого размера
-// уходят через один и тот же воркер/TURN-relay, прежде чем переключиться на
-// следующий. Как и в клиентском dispatcher.go (chunkSizeFor): без этого
-// пакеты одного TCP-потока летят вперемешку через relay с разным latency →
-// reorder на клиенте → cwnd collapse. Размер зависит от размера пакета по
-// той же логике, что и на клиенте — крупные пакеты группируем покрупнее,
-// мелкие (вероятно ACK встречного аплоада) переключаем/размазываем быстрее.
-// Аплинк размазывается по воркерам естественно (каждый воркер пишет в общий
-// TUN сам по себе), а вот даунлинк — один читатель (downlinkLoop), поэтому
-// распределение по воркерам нужно делать явно.
-const downlinkMaxDwellMS = 15
-
-// downlinkChunkSizeFor зеркалит chunkSizeFor из client/dispatcher.go —
-// это отдельный Go-модуль (собственный go.mod), общий код не переиспользуется,
-// но пороги должны совпадать с клиентскими для симметричного поведения.
-func downlinkChunkSizeFor(pktSize int) int {
-	switch {
-	case pktSize > 1100:
-		return 64
-	case pktSize >= 701:
-		return 24
-	case pktSize >= 301:
-		return 8
-	case pktSize >= 101:
-		return 3
-	default:
-		return 1
-	}
-}
-
 // downlinkWorkerBuf — глубина канала пакетов, ожидающих отправки через один
 // relay-воркер. Тот же порядок величины, что клиентский returnChBuf (BDP при
 // ~70-80 Мбит/с и RTT 50-60мс), с запасом на то, что здесь общий downlinkLoop
@@ -121,7 +91,7 @@ type rawClientSessions struct {
 	workers      []*downlinkWorker
 	rrIndex      int
 	rrCount      int
-	chunkStartTs int64 // unix millis начала текущего chunk'а — для downlinkMaxDwellMS
+	chunkStartTs int64 // Начало пачки в миллисекундах Unix
 }
 
 type Router struct {
@@ -225,7 +195,7 @@ func (r *Router) pickDownlinkLocked(dst string, pktSize int) *downlinkWorker {
 	now := time.Now().UnixMilli()
 	if cs.chunkStartTs == 0 {
 		cs.chunkStartTs = now
-	} else if now-cs.chunkStartTs >= downlinkMaxDwellMS {
+	} else if now-cs.chunkStartTs >= transport.DownlinkMaxDwell.Milliseconds() {
 		cs.rrIndex = (cs.rrIndex + 1) % len(cs.workers)
 		cs.rrCount = 0
 		cs.chunkStartTs = now
@@ -233,7 +203,7 @@ func (r *Router) pickDownlinkLocked(dst string, pktSize int) *downlinkWorker {
 
 	w := cs.workers[cs.rrIndex]
 	cs.rrCount++
-	if cs.rrCount >= downlinkChunkSizeFor(pktSize) {
+	if cs.rrCount >= transport.DownlinkChunkSize(pktSize) {
 		cs.rrIndex = (cs.rrIndex + 1) % len(cs.workers)
 		cs.rrCount = 0
 		cs.chunkStartTs = now

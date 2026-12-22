@@ -21,7 +21,7 @@ func TestRawAndWireGuardSessions(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "passwords.json"), []byte(legacy), 0600); err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(config.Config{ConfigDir: dir, MainPass: "owner", DNS: "8.8.8.8"})
+	s, err := New(config.Config{BalanceWG: true, ConfigDir: dir, MainPass: "owner", DNS: "8.8.8.8"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,14 @@ func TestRawAndWireGuardSessions(t *testing.T) {
 		return l.Addr().(*net.UDPAddr)
 	}
 	raw := listen("raw", func(c net.Conn) { router.Handle(ctx, c, s.access, s.cfg.DNS) })
-	direct := listen("direct", func(c net.Conn) { s.handleConn(ctx, c, "", &wireguard.Keys{ServerPublic: "test"}) })
+	endpoint, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer endpoint.Close()
+	direct := listen("direct", func(c net.Conn) {
+		s.handleConn(ctx, c, endpoint.LocalAddr().String(), &wireguard.Keys{ServerPublic: "test"})
+	})
 	client := func(addr *net.UDPAddr, password string) func(string) string {
 		c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 		if err != nil {
@@ -94,6 +101,9 @@ func TestRawAndWireGuardSessions(t *testing.T) {
 	wg := client(direct, "first")
 	if !strings.Contains(wg("GETCONF:9123|phone|first"), "Endpoint = 127.0.0.1:9123") {
 		t.Fatal("missing WireGuard config after RAW")
+	}
+	if wg(ping) != "\xff" || wg(ping) != "\xff" {
+		t.Fatal("missing WG keepalive reply")
 	}
 	if _, err := s.access.Deactivate("first"); err != nil {
 		t.Fatal(err)

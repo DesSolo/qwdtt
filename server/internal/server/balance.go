@@ -7,14 +7,31 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/DesSolo/qwdtt/server/internal/transport"
 )
+
+const (
+	wgQueueDepth = 256
+	// Два интервала keepalive при выключенном экране.
+	wgFreshness   = 40 * time.Second
+	wgIdleTimeout = 90 * time.Second
+)
+
+type wgPacket struct {
+	buf *[]byte
+	n   int
+}
 
 type wgPool struct {
 	sync.Mutex
 	sessions map[string]*wgSession
 }
 
+// При захвате обоих замков первым берём wgPool, затем wgSession.
 type wgSession struct {
+	mu          sync.Mutex
+	closed      bool
 	conn        net.Conn
 	workers     []*wgWorker
 	next, count int
@@ -25,13 +42,16 @@ type wgSession struct {
 type wgWorker struct {
 	net.Conn
 	lastSeen atomic.Int64
-	queue    chan []byte
+	queue    chan wgPacket
 	remove   func()
 }
 
 func (w *wgWorker) receive(ctx context.Context, b []byte) (int, error) {
 	if w.queue == nil {
 		w.Conn.SetReadDeadline(time.Now().Add(30 * time.Minute))
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
 		return w.Conn.Read(b)
 	}
 	select {
@@ -41,7 +61,9 @@ func (w *wgWorker) receive(ctx context.Context, b []byte) (int, error) {
 		if !ok {
 			return 0, net.ErrClosed
 		}
-		return copy(b, p), nil
+		n := copy(b, (*p.buf)[:p.n])
+		transport.PutBuf(p.buf)
+		return n, nil
 	}
 }
 
@@ -86,19 +108,30 @@ func (s *Server) dialWG(addr, id string) (*wgWorker, error) {
 		}
 		g = &wgSession{conn: c}
 		p.sessions[id] = g
-		go p.downlink(id, g)
+		go s.downlink(id, g)
 	}
-	w := &wgWorker{Conn: g.conn, queue: make(chan []byte, 256)}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	w := &wgWorker{Conn: g.conn, queue: make(chan wgPacket, wgQueueDepth)}
 	w.lastSeen.Store(time.Now().UnixMilli())
 	g.workers = append(g.workers, w)
 	w.remove = func() {
 		p.Lock()
 		defer p.Unlock()
+		g.mu.Lock()
+		defer g.mu.Unlock()
 		for i, v := range g.workers {
 			if v == w {
 				g.workers = slices.Delete(g.workers, i, i+1)
 				g.next, g.count = 0, 0
+				if !g.closed {
+					close(w.queue)
+				}
+				for pkt := range w.queue {
+					transport.PutBuf(pkt.buf)
+				}
 				if len(g.workers) == 0 && p.sessions[id] == g {
+					g.closed = true
 					delete(p.sessions, id)
 					g.conn.Close()
 				}
@@ -109,48 +142,76 @@ func (s *Server) dialWG(addr, id string) (*wgWorker, error) {
 	return w, nil
 }
 
-func (p *wgPool) downlink(id string, g *wgSession) {
-	var buf [65536]byte
-	for {
-		n, err := g.conn.Read(buf[:])
-		p.Lock()
-		if p.sessions[id] != g {
-			p.Unlock()
-			return
+// После нового GETCONF старый воркер должен подтвердить активность.
+// Это также позволяет пережить повторный GETCONF без разрыва живых соединений.
+func (p *wgPool) resetActivity(id string) {
+	p.Lock()
+	defer p.Unlock()
+	if g := p.sessions[id]; g != nil {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		for _, w := range g.workers {
+			w.lastSeen.Store(0)
 		}
-		if err != nil {
-			delete(p.sessions, id)
-			g.conn.Close()
-			for _, w := range g.workers {
-				close(w.queue)
-			}
-			p.Unlock()
-			return
-		}
-		w := g.pick(n, time.Now())
-		select {
-		case w.queue <- append([]byte(nil), buf[:n]...):
-		default: // A slow relay must not stall other workers.
-		}
-		p.Unlock()
+		g.count = 0
 	}
+}
+
+func (s *Server) downlink(id string, g *wgSession) {
+	for {
+		b := transport.GetBuf()
+		n, err := g.conn.Read(*b)
+		if err != nil {
+			transport.PutBuf(b)
+			s.wg.Lock()
+			defer s.wg.Unlock()
+			if s.wg.sessions[id] == g {
+				g.mu.Lock()
+				defer g.mu.Unlock()
+				delete(s.wg.sessions, id)
+				g.closed = true
+				g.conn.Close()
+				for _, w := range g.workers {
+					close(w.queue)
+				}
+			}
+			return
+		}
+		s.enqueueWG(g, wgPacket{b, n})
+	}
+}
+
+func (s *Server) enqueueWG(g *wgSession, pkt wgPacket) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.closed {
+		if w := g.pick(pkt.n, time.Now()); w != nil {
+			select {
+			case w.queue <- pkt:
+				return
+			default:
+				s.meter.WGQueueDrops.Add(1)
+			}
+		}
+	}
+	transport.PutBuf(pkt.buf)
 }
 
 func (g *wgSession) pick(n int, now time.Time) *wgWorker {
 	if g.count == 0 {
 		g.start = now
 	}
-	if g.count > 0 && now.Sub(g.start) >= 15*time.Millisecond {
+	if g.count > 0 && now.Sub(g.start) >= transport.DownlinkMaxDwell {
 		g.next = (g.next + 1) % len(g.workers)
 		g.count = 0
 		g.start = now
 	}
-	// A disconnected client may leave old DTLS workers behind. Prefer
-	// workers seen within two normal keepalive intervals. A sleeping
-	// client may have no recent worker, so retain round robin then.
+	// Не отправляем пакеты в неподтверждённые или зависшие соединения.
+	var w *wgWorker
 	for i := 0; i < len(g.workers); i++ {
 		idx := (g.next + i) % len(g.workers)
-		if now.UnixMilli()-g.workers[idx].lastSeen.Load() <= 10000 {
+		if seen := g.workers[idx].lastSeen.Load(); seen != 0 && now.UnixMilli()-seen <= wgFreshness.Milliseconds() {
+			w = g.workers[idx]
 			if i != 0 {
 				g.next = idx
 				g.count = 0
@@ -159,20 +220,11 @@ func (g *wgSession) pick(n int, now time.Time) *wgWorker {
 			break
 		}
 	}
-	w := g.workers[g.next]
-	limit := 1
-	switch {
-	case n > 1100:
-		limit = 64
-	case n > 700:
-		limit = 24
-	case n > 300:
-		limit = 8
-	case n > 100:
-		limit = 3
+	if w == nil {
+		return nil
 	}
 	g.count++
-	if g.count >= limit {
+	if g.count >= transport.DownlinkChunkSize(n) {
 		g.next = (g.next + 1) % len(g.workers)
 		g.count = 0
 	}
