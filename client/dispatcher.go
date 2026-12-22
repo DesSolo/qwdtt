@@ -2,9 +2,9 @@ package main
 
 import (
 	"context"
+	"io"
 	"log"
 	"net"
-	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -88,7 +88,7 @@ type WorkerSlot struct {
 
 type Dispatcher struct {
 	localConn     net.PacketConn
-	tunFile       *os.File // не nil в -mode rawtun: сырые IP-пакеты вместо локального WG-loopback
+	tunFile       io.ReadWriter // RAW: системный TUN или стек в памяти
 	ready         chan struct{}
 	clientAddr    atomic.Pointer[net.Addr]
 	pinner        flowPinner // мелкие UDP-потоки → один воркер (только rawtun), см. flow_pin.go
@@ -138,11 +138,7 @@ func NewDispatcher(ctx context.Context, localConn net.PacketConn, stats *Stats) 
 	return d
 }
 
-// NewDispatcherPendingTUN — вариант для -mode rawtun: TUN-fd ещё не получен
-// от Android на момент старта воркеров (Android поднимает TUN только ПОСЛЕ
-// того, как сервер назначит IP/DNS/MTU через RAWCONF — см. protocol.go
-// RequestRawConfig). Горутины readLoop/writeLoop стартуют сразу, но ждут
-// AttachTUN() прежде чем начать реальный ввод-вывод.
+// NewDispatcherPendingTUN ждёт подключения TUN после получения RAWCONF.
 func NewDispatcherPendingTUN(ctx context.Context, stats *Stats) *Dispatcher {
 	dctx, dcancel := context.WithCancel(ctx)
 	d := &Dispatcher{
@@ -159,9 +155,9 @@ func NewDispatcherPendingTUN(ctx context.Context, stats *Stats) *Dispatcher {
 	return d
 }
 
-// AttachTUN подключает полученный от Android TUN-fd к уже запущенному
+// AttachTUN подключает источник IP-пакетов к уже запущенному
 // диспетчеру и снимает блокировку с readLoop/writeLoop.
-func (d *Dispatcher) AttachTUN(f *os.File) {
+func (d *Dispatcher) AttachTUN(f io.ReadWriter) {
 	d.tunFile = f
 	close(d.ready)
 }
@@ -219,10 +215,6 @@ func (d *Dispatcher) readLoop() {
 		return
 	case <-d.ready:
 	}
-	if d.tunFile != nil {
-		rawDiagf("readLoop: разблокирован, начинаю читать из tunFile (fd=%v)", d.tunFile.Fd())
-	}
-
 	buf := make([]byte, readBufSize)
 	for {
 		if err := d.ctx.Err(); err != nil {

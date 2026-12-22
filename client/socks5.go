@@ -91,8 +91,7 @@ func dialIPv4Only(tnet *netstack.Net) func(ctx context.Context, network, addr st
 	}
 }
 
-// runSocks5Server serves SOCKS5 TCP CONNECT via WireGuard netstack until ctx is done.
-func runSocks5Server(ctx context.Context, listenAddr string, tnet *netstack.Net, authEnabled bool, username, password string) error {
+func runProxy(ctx context.Context, listenAddr, kind string, tnet *netstack.Net, authEnabled bool, username, password string) error {
 	conf := &socks5.Config{
 		Dial:     dialIPv4Only(tnet),
 		Resolver: &netstackNameResolver{tnet: tnet},
@@ -112,10 +111,12 @@ func runSocks5Server(ctx context.Context, listenAddr string, tnet *netstack.Net,
 		return fmt.Errorf("listen %s: %w", listenAddr, err)
 	}
 
-	go func() {
-		<-ctx.Done()
-		_ = ln.Close()
-	}()
+	defer ln.Close()
+	stop := context.AfterFunc(ctx, func() { ln.Close() })
+	defer stop()
+	if kind != "socks5" {
+		return serveHTTPProxy(ctx, ln, kind, server.ServeConn, dialIPv4Only(tnet), authEnabled, username, password)
+	}
 
 	log.Printf("[SOCKS] listening %s", listenAddr)
 	err = server.Serve(ln)

@@ -196,8 +196,10 @@ func runClient(service clientrun.Handler) {
 	if runtime.GOOS == "linux" && service == nil {
 		defaultMode = "socks"
 	}
-	connMode := flag.String("mode", defaultMode, "режим клиента (vpn|socks|rawtun)")
-	socksAddr := flag.String("socks", "127.0.0.1:1080", "локальный SOCKS5 (только -mode socks)")
+	connMode := flag.String("mode", defaultMode, "режим клиента (vpn|socks|rawtun|rawsocks|rawproxy)")
+	socksAddr := flag.String("socks", "127.0.0.1:1080", "адрес локального прокси")
+	flag.StringVar(socksAddr, "proxy", *socksAddr, "адрес локального прокси (синоним -socks)")
+	proxyType := flag.String("proxy-type", "", "тип прокси: socks5, http или mixed")
 	socksAuth := flag.Bool("socks-auth", false, "требовать логин и пароль SOCKS5")
 	socksUser := flag.String("socks-user", "", "логин SOCKS5")
 	socksPass := flag.String("socks-pass", "", "пароль SOCKS5")
@@ -218,13 +220,30 @@ func runClient(service clientrun.Handler) {
 		}
 	}
 	activeConnMode := strings.ToLower(strings.TrimSpace(*connMode))
-	if activeConnMode != "socks" && activeConnMode != "rawtun" && activeConnMode != "vpn" {
+	if activeConnMode == "rawproxy" {
+		activeConnMode = "rawsocks"
+		if *proxyType == "" {
+			*proxyType = "mixed"
+		}
+	}
+	if *proxyType == "" {
+		*proxyType = "socks5"
+	}
+	if *proxyType != "socks5" && *proxyType != "mixed" && *proxyType != "http" {
+		log.Fatal("Неизвестный -proxy-type")
+	}
+	rawMode := activeConnMode == "rawtun" || activeConnMode == "rawsocks"
+	socksMode := activeConnMode == "socks" || activeConnMode == "rawsocks"
+	if rawMode && *exportPath != "" {
+		log.Fatal("[RAW] -export-wg несовместим с RAW")
+	}
+	if !rawMode && !socksMode && activeConnMode != "vpn" {
 		log.Fatal("[КЛИЕНТ] Неизвестный режим")
 	}
 	if runtime.GOOS == "linux" && service == nil && activeConnMode == "vpn" && *exportPath == "" && !*checkHashes && !*diagOnly && !*pingOnly {
 		log.Fatal("[КЛИЕНТ] Для внешнего WireGuard укажите -export-wg или используйте -mode socks")
 	}
-	if activeConnMode == "socks" && *socksAuth {
+	if socksMode && *socksAuth {
 		if *socksUser == "" || *socksPass == "" {
 			log.Fatal("[SOCKS] Для авторизации нужны логин и пароль")
 		}
@@ -318,7 +337,7 @@ func runClient(service clientrun.Handler) {
 		WrapKey:   wrapKey,
 		ObfsMode:  normalizeObfsMode(*obfsMode),
 		NoDTLS:    *noDTLS,
-		RawMode:   activeConnMode == "rawtun",
+		RawMode:   rawMode,
 		Transport: activeTurnTransport,
 	}
 
@@ -384,16 +403,19 @@ func runClient(service clientrun.Handler) {
 	}
 
 	// Слушаем локально (SO_REUSEADDR — быстрый перезапуск без «address already in use»)
-	localConn, err := listenUDP(*listen)
-	if err != nil {
-		log.Fatalf("[КЛИЕНТ] Ошибка слушателя %s: %v", *listen, err)
+	var localConn net.PacketConn
+	if !rawMode {
+		localConn, err = listenUDP(*listen)
+		if err != nil {
+			log.Fatalf("[КЛИЕНТ] Ошибка слушателя %s: %v", *listen, err)
+		}
+		if uc, ok := localConn.(*net.UDPConn); ok {
+			_ = uc.SetReadBuffer(socketBufSize)
+			_ = uc.SetWriteBuffer(socketBufSize)
+		}
+		stopLocalConn := context.AfterFunc(ctx, func() { _ = localConn.Close() })
+		defer stopLocalConn()
 	}
-	if uc, ok := localConn.(*net.UDPConn); ok {
-		_ = uc.SetReadBuffer(socketBufSize)
-		_ = uc.SetWriteBuffer(socketBufSize)
-	}
-	stopLocalConn := context.AfterFunc(ctx, func() { _ = localConn.Close() })
-	defer stopLocalConn()
 
 	_, localPort, _ := net.SplitHostPort(*listen)
 	if localPort == "" {
@@ -418,14 +440,18 @@ func runClient(service clientrun.Handler) {
 	log.Println("[КЛИЕНТ] ═══════════════════════════════════════")
 	log.Printf("[КЛИЕНТ] Воркеров: %d (групп: %d, по %d)", *numW, numGroups, groupSize)
 	log.Printf("[КЛИЕНТ] Хешей: %d", len(hashes))
-	log.Printf("[КЛИЕНТ] Слушаю %s, сервер %s", *listen, *peerAddr)
+	if rawMode {
+		log.Printf("[КЛИЕНТ] RAW сервер %s", *peerAddr)
+	} else {
+		log.Printf("[КЛИЕНТ] Слушаю %s, сервер %s", *listen, *peerAddr)
+	}
 	log.Printf("[КЛИЕНТ] TURN-транспорт: %s", strings.ToUpper(tp.Transport))
 	if len(tp.Hosts) > 0 {
 		log.Printf("[КЛИЕНТ] Свои TURN-адреса: %s", strings.Join(tp.Hosts, ", "))
 	}
 	log.Printf("[КЛИЕНТ] Режим: %s", activeConnMode)
-	if activeConnMode == "socks" {
-		log.Printf("[КЛИЕНТ] SOCKS5: %s", *socksAddr)
+	if socksMode {
+		log.Printf("[КЛИЕНТ] Прокси %s: %s", *proxyType, *socksAddr)
 		if *socksAuth {
 			log.Printf("[КЛИЕНТ] SOCKS5: авторизация по логину и паролю включена")
 		}
@@ -447,7 +473,7 @@ func runClient(service clientrun.Handler) {
 	go diagWatchdog(ctx, diagCfg, stats, &pauseFlag, *diagAuto, *diagTrigger)
 
 	var disp *Dispatcher
-	if activeConnMode == "rawtun" {
+	if rawMode {
 		disp = NewDispatcherPendingTUN(ctx, stats)
 	} else {
 		disp = NewDispatcher(ctx, localConn, stats)
@@ -455,12 +481,24 @@ func runClient(service clientrun.Handler) {
 	defer disp.Shutdown()
 
 	session := clientrun.Start(ctx, cancel, func(ctx context.Context, rawConf string) error {
-		if strings.HasPrefix(rawConf, "RAWCONF:") {
+		if rawMode {
+			if !strings.HasPrefix(rawConf, "RAWCONF:") {
+				return fmt.Errorf("[RAW] ожидался RAWCONF")
+			}
 			parts := strings.Split(strings.TrimPrefix(rawConf, "RAWCONF:"), "|")
 			if len(parts) != 3 {
 				return fmt.Errorf("[RAW] Некорректный RAWCONF")
 			}
 			ip, dnsCSV, mtuStr := parts[0], parts[1], parts[2]
+			if socksMode {
+				dev, tnet, err := newRawStack(ip, dnsCSV, mtuStr)
+				if err != nil {
+					return err
+				}
+				defer dev.Close()
+				disp.AttachTUN(rawPackets{dev})
+				return runProxy(ctx, *socksAddr, *proxyType, tnet, *socksAuth, *socksUser, *socksPass)
+			}
 			fmt.Println()
 			fmt.Println("╔══════════════ RAW Конфиг ══════════════╗")
 			fmt.Printf("║ %-40s ║\n", fmt.Sprintf("IP = %s", ip))
@@ -531,7 +569,7 @@ func runClient(service clientrun.Handler) {
 				return fmt.Errorf("[SOCKS] Ошибка userspace WG: %w", err)
 			}
 			defer dev.Close()
-			if err := runSocks5Server(ctx, *socksAddr, tnet, *socksAuth, *socksUser, *socksPass); err != nil {
+			if err := runProxy(ctx, *socksAddr, *proxyType, tnet, *socksAuth, *socksUser, *socksPass); err != nil {
 				return fmt.Errorf("[SOCKS] Сервер остановлен: %w", err)
 			}
 		}
